@@ -37,14 +37,12 @@ def test_load_config_defaults(tmp_path: Path) -> None:
         '[logging]\nlevel = "VERBOSE"\n',
         '[analysis]\nlog_files = "/var/log/auth.log"\n',
         '[analysis]\nlog_files = [""]\n',
-        'unexpected = true\n',
+        "unexpected = true\n",
         'logging = "INFO"\n',
         '[logging\nlevel = "INFO"\n',
     ],
 )
-def test_load_config_rejects_invalid_settings(
-    tmp_path: Path, contents: str
-) -> None:
+def test_load_config_rejects_invalid_settings(tmp_path: Path, contents: str) -> None:
     """Reject unknown keys, invalid values, bad table shapes, and malformed TOML."""
     config_file = tmp_path / "logsentry.toml"
     config_file.write_text(contents, encoding="utf-8")

@@ -1,8 +1,8 @@
 """TOML configuration loading and validation."""
 
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-import tomllib
 from typing import Any
 
 from logsentry.logging_config import VALID_LOG_LEVELS
@@ -27,9 +27,11 @@ def load_config(path: str | Path) -> Config:
         with config_path.open("rb") as config_file:
             data = tomllib.load(config_file)
     except OSError as exc:
-        raise ConfigError(f"Unable to read configuration file {config_path}: {exc}") from exc
+        message = f"Unable to read configuration file {config_path}: {exc}"
+        raise ConfigError(message) from exc
     except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"Invalid TOML in configuration file {config_path}: {exc}") from exc
+        message = f"Invalid TOML in configuration file {config_path}: {exc}"
+        raise ConfigError(message) from exc
 
     _check_keys(data, {"logging", "analysis"}, "root")
     logging_settings = _section(data, "logging")

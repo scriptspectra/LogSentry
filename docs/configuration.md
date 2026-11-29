@@ -8,6 +8,7 @@ LogSentry reads TOML configuration files when given `--config`. The
   relative; paths are not resolved or checked for existence while loading.
 
 Both sections and their settings are optional. Unknown keys and invalid values
-are rejected so that misspellings do not silently change behavior. Configuration
-currently provides setup only; log analysis and threat detection are not yet
-implemented.
+are rejected so that misspellings do not silently change behavior. Ingestion
+currently accepts its input path directly on the command line; configured
+`analysis.log_files` values are reserved for later integration. Detection and
+threat analysis are not yet implemented.
