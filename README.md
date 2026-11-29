@@ -51,3 +51,4 @@ ruff format --check .
 
 LogSentry is distributed under the MIT License. See [LICENSE](LICENSE).
 # LogSentry
+# LogSentry
