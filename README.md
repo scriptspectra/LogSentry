@@ -61,6 +61,24 @@ assumptions, output, and limitations. The fixture at
 `tests/fixtures/synthetic_auth.log` is synthetic test data; it was not collected
 from a real system.
 
+## Live monitoring
+
+The Bash monitor follows a readable authentication log and sends each appended
+line through the existing Python parser. See [docs/monitoring.md](docs/monitoring.md)
+for setup, environment variables, WSL guidance, and lifecycle commands:
+
+```bash
+export LOGSENTRY_AUTH_LOG=/var/log/auth.log
+scripts/install.sh
+scripts/start.sh
+scripts/healthcheck.sh
+scripts/stop.sh
+```
+
+The monitor writes normalized JSON Lines events and operational messages to its
+state directory. It does not install a system service or require root to monitor
+a file the current user can read.
+
 ## Development checks
 
 ```bash
@@ -68,6 +86,9 @@ pytest -v
 ruff check .
 ruff format --check .
 ```
+
+The monitor integration tests use temporary synthetic logs and GNU `tail`; they
+never read or modify the system authentication log.
 
 ## License
 

@@ -1,6 +1,9 @@
 """Tests for authentication log ingestion CLI behavior."""
 
+import json
+from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -63,3 +66,26 @@ def test_config_option_remains_available(
 
     assert cli.main() == 0
     assert configured_levels == ["DEBUG"]
+
+
+def test_stdin_ingestion_emits_normalized_json_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Expose the same parser to the monitor's persistent stdin interface."""
+    raw_line = (
+        b"Nov 29 09:12:31 ubuntu sshd[1234]: "
+        b"Failed password for user from 192.0.2.1 port 50000 ssh2\n"
+    )
+    monkeypatch.setattr(
+        "sys.argv", ["logsentry", "ingest", "--stdin", "--source", "tail"]
+    )
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(buffer=BytesIO(raw_line)))
+
+    assert cli.main() == 0
+
+    captured = capsys.readouterr()
+    event = json.loads(captured.out)
+    assert event["event_type"] == "authentication_failure"
+    assert event["source_ip"] == "192.0.2.1"
+    assert event["source_file"] == "tail"
+    assert event["timestamp_timezone"] is None

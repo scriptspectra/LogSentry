@@ -1,5 +1,6 @@
 """Line-by-line ingestion of Linux authentication log files."""
 
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -55,6 +56,54 @@ class IngestionResult:
         return sum(issue.kind is IssueKind.MALFORMED for issue in self.issues)
 
 
+def iter_ingest_lines(
+    lines: Iterable[bytes],
+    source_file: str | Path,
+    *,
+    reference_time: datetime | None = None,
+    year: int | None = None,
+) -> Iterator[NormalizedEvent | ParsingIssue]:
+    """Parse a byte stream one line at a time using the shared auth parser."""
+    source = Path(source_file)
+    for line_number, raw_bytes in enumerate(lines, start=1):
+        try:
+            raw_line = raw_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            yield ParsingIssue(
+                line_number=line_number,
+                kind=IssueKind.MALFORMED,
+                message="Line is not valid UTF-8",
+                raw_line=raw_bytes.decode("utf-8", errors="surrogateescape"),
+            )
+            continue
+
+        try:
+            event = parse_auth_line(
+                raw_line,
+                source,
+                reference_time=reference_time,
+                year=year,
+            )
+        except ParseError as exc:
+            yield ParsingIssue(
+                line_number=line_number,
+                kind=IssueKind.MALFORMED,
+                message=str(exc),
+                raw_line=raw_line,
+            )
+            continue
+
+        if event is None:
+            yield ParsingIssue(
+                line_number=line_number,
+                kind=IssueKind.UNSUPPORTED,
+                message="No supported authentication message matched",
+                raw_line=raw_line,
+            )
+        else:
+            yield event
+
+
 def ingest_file(
     path: str | Path,
     *,
@@ -69,52 +118,17 @@ def ingest_file(
 
     try:
         with source_file.open("rb") as log_file:
-            for line_number, raw_bytes in enumerate(log_file, start=1):
-                lines_processed = line_number
-                try:
-                    raw_line = raw_bytes.decode("utf-8")
-                except UnicodeDecodeError:
-                    issues.append(
-                        ParsingIssue(
-                            line_number=line_number,
-                            kind=IssueKind.MALFORMED,
-                            message="Line is not valid UTF-8",
-                            raw_line=raw_bytes.decode(
-                                "utf-8", errors="surrogateescape"
-                            ),
-                        )
-                    )
-                    continue
-
-                try:
-                    event = parse_auth_line(
-                        raw_line,
-                        source_file,
-                        reference_time=reference_time,
-                        year=year,
-                    )
-                except ParseError as exc:
-                    issues.append(
-                        ParsingIssue(
-                            line_number=line_number,
-                            kind=IssueKind.MALFORMED,
-                            message=str(exc),
-                            raw_line=raw_line,
-                        )
-                    )
-                    continue
-
-                if event is None:
-                    issues.append(
-                        ParsingIssue(
-                            line_number=line_number,
-                            kind=IssueKind.UNSUPPORTED,
-                            message="No supported authentication message matched",
-                            raw_line=raw_line,
-                        )
-                    )
+            for record in iter_ingest_lines(
+                log_file,
+                source_file,
+                reference_time=reference_time,
+                year=year,
+            ):
+                lines_processed += 1
+                if isinstance(record, ParsingIssue):
+                    issues.append(record)
                 else:
-                    events.append(event)
+                    events.append(record)
     except OSError as exc:
         raise IngestionError(f"Unable to read log file {source_file}: {exc}") from exc
 

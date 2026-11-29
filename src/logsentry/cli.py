@@ -1,14 +1,23 @@
 """Command-line entry point for LogSentry."""
 
 import argparse
+import json
 import sys
 from datetime import datetime
 from pathlib import Path
+from typing import BinaryIO
 
 from logsentry import __version__
 from logsentry.config import ConfigError, load_config
 from logsentry.events import NormalizedEvent
-from logsentry.ingestion import IngestionError, IngestionResult, ingest_file
+from logsentry.ingestion import (
+    IngestionError,
+    IngestionResult,
+    IssueKind,
+    ParsingIssue,
+    ingest_file,
+    iter_ingest_lines,
+)
 from logsentry.logging_config import configure_logging
 
 
@@ -34,7 +43,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="parse supported Linux authentication log entries",
         description="Read a Linux authentication log file and summarize parsed events.",
     )
-    ingest_parser.add_argument("log_file", type=Path, help="authentication log file")
+    ingest_parser.add_argument(
+        "log_file",
+        nargs="?",
+        type=Path,
+        help="authentication log file (omit when reading from --stdin)",
+    )
+    ingest_parser.add_argument(
+        "--stdin",
+        action="store_true",
+        help="read newline-delimited records from stdin and emit JSON Lines events",
+    )
+    ingest_parser.add_argument(
+        "--source",
+        type=Path,
+        help="source identifier for --stdin records (defaults to <stdin>)",
+    )
     ingest_parser.add_argument(
         "--year",
         type=int,
@@ -56,6 +80,18 @@ def main() -> int:
         configure_logging(config.logging_level)
 
     if args.command == "ingest":
+        if args.stdin:
+            if args.log_file is not None:
+                parser.error("provide either a log file or --stdin, not both")
+            return _ingest_stdin(
+                sys.stdin.buffer,
+                args.source or Path("<stdin>"),
+                year=args.year,
+            )
+        if args.log_file is None:
+            parser.error("ingest requires a log file or --stdin")
+        if args.source is not None:
+            parser.error("--source can only be used with --stdin")
         try:
             result = ingest_file(
                 args.log_file,
@@ -113,3 +149,63 @@ def _format_event(event: NormalizedEvent) -> str:
     if event.source_port is not None:
         details.append(f"source_port={event.source_port}")
     return "  " + " ".join(details)
+
+
+def _ingest_stdin(stream: BinaryIO, source_file: Path, *, year: int | None) -> int:
+    """Parse stdin incrementally and write normalized events as JSON Lines."""
+    lines_processed = 0
+    supported_events = 0
+    unsupported_lines = 0
+    malformed_lines = 0
+    try:
+        for record in iter_ingest_lines(stream, source_file, year=year):
+            lines_processed += 1
+            if isinstance(record, ParsingIssue):
+                if record.kind is IssueKind.UNSUPPORTED:
+                    unsupported_lines += 1
+                else:
+                    malformed_lines += 1
+                    print(
+                        f"{source_file}: line {record.line_number} "
+                        f"[{record.kind.value}]: {record.message}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                continue
+
+            supported_events += 1
+            print(
+                json.dumps(_event_as_json(record), separators=(",", ":")),
+                flush=True,
+            )
+    except OSError as exc:
+        print(f"logsentry: error: unable to read stdin: {exc}", file=sys.stderr)
+        return 2
+
+    print(
+        f"Stream ended for {source_file}: lines={lines_processed} "
+        f"events={supported_events} unsupported={unsupported_lines} "
+        f"malformed={malformed_lines}",
+        file=sys.stderr,
+        flush=True,
+    )
+    return 0
+
+
+def _event_as_json(event: NormalizedEvent) -> dict[str, object]:
+    """Convert an event to a JSON-safe representation without timezone claims."""
+    return {
+        "timestamp": event.timestamp.isoformat(sep=" "),
+        "timestamp_timezone": None,
+        "hostname": event.hostname,
+        "service": event.service,
+        "process_id": event.process_id,
+        "event_type": event.event_type.value,
+        "username": event.username,
+        "source_ip": str(event.source_ip) if event.source_ip is not None else None,
+        "source_port": event.source_port,
+        "authentication_method": event.authentication_method,
+        "invalid_user": event.invalid_user,
+        "raw_line": event.raw_line,
+        "source_file": str(event.source_file),
+    }
