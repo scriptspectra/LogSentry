@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 
 from logsentry.config import Config, ConfigError, load_config
-from logsentry.detection import DetectionSettings
 
 
 def test_load_config_with_values(tmp_path: Path) -> None:

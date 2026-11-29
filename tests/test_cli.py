@@ -1,11 +1,11 @@
 """Tests for authentication log ingestion CLI behavior."""
 
 import json
+from datetime import datetime
 from io import BytesIO
+from ipaddress import ip_address
 from pathlib import Path
 from types import SimpleNamespace
-from datetime import datetime
-from ipaddress import ip_address
 
 import pytest
 
@@ -104,8 +104,7 @@ def test_detection_cli_consumes_normalized_json_lines(
     """Run normalized events through the configured stdin detection command."""
     config_path = tmp_path / "detection.toml"
     config_path.write_text(
-        "[detection]\nbrute_force_threshold = 2\n"
-        "repeated_failure_threshold = 20\n",
+        "[detection]\nbrute_force_threshold = 2\nrepeated_failure_threshold = 20\n",
         encoding="utf-8",
     )
     events = [
@@ -148,9 +147,7 @@ def test_detection_cli_reports_invalid_json_and_returns_nonzero(
 ) -> None:
     """Continue through a malformed JSONL record and surface stream failure."""
     monkeypatch.setattr("sys.argv", ["logsentry", "detect", "--stdin"])
-    monkeypatch.setattr(
-        "sys.stdin", SimpleNamespace(buffer=BytesIO(b"{broken\n"))
-    )
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(buffer=BytesIO(b"{broken\n")))
 
     assert cli.main() == 2
     assert "line 1 [malformed event JSON]" in capsys.readouterr().err

@@ -98,8 +98,7 @@ def test_monitor_preserves_events_and_writes_detection_alerts(
     env = _monitor_environment(tmp_path, auth_log)
     config_path = tmp_path / "logsentry.toml"
     config_path.write_text(
-        "[detection]\nbrute_force_threshold = 2\n"
-        "repeated_failure_threshold = 20\n",
+        "[detection]\nbrute_force_threshold = 2\nrepeated_failure_threshold = 20\n",
         encoding="utf-8",
     )
     env["LOGSENTRY_CONFIG"] = str(config_path)

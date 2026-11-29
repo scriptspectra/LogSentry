@@ -1,12 +1,13 @@
 """Stateful detection rules over normalized authentication events."""
 
+import json
 from bisect import bisect_right
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 from hashlib import sha256
-import json
 from ipaddress import IPv4Address, IPv6Address
 from uuid import uuid4
 
@@ -122,10 +123,7 @@ class _TrackedEvent:
 class _SourceState:
     events: list[_TrackedEvent] = field(default_factory=list)
     fingerprints: set[str] = field(default_factory=set)
-    suppressions: dict[tuple[str, str | None], datetime] = field(
-        default_factory=dict
-    )
-    last_seen: datetime | None = None
+    suppressions: dict[tuple[str, str | None], datetime] = field(default_factory=dict)
 
 
 class DetectionEngine:
@@ -192,7 +190,6 @@ class DetectionEngine:
         if len(state.events) > self.settings.max_events_per_source:
             removed = state.events.pop(0)
             state.fingerprints.discard(removed.reference)
-        state.last_seen = max(state.last_seen, timestamp) if state.last_seen else timestamp
 
         alerts: list[Alert] = []
         if event.event_type in _FAILURE_TYPES:
@@ -201,22 +198,16 @@ class DetectionEngine:
                 evaluation_times.append(watermark)
             for evaluation_time in evaluation_times:
                 alerts.extend(
-                    self._failure_alerts(
-                        state, event.source_ip, evaluation_time, event
-                    )
+                    self._failure_alerts(state, event.source_ip, evaluation_time, event)
                 )
             if previous_watermark is not None and timestamp <= previous_watermark:
                 alerts.extend(
-                    self._late_success_correlations(
-                        state, event.source_ip, timestamp
-                    )
+                    self._late_success_correlations(state, event.source_ip, timestamp)
                 )
         elif event.event_type is EventType.INVALID_USER:
             alerts.extend(self._invalid_user_alerts(state, event.source_ip, timestamp))
         elif event.event_type is EventType.AUTHENTICATION_SUCCESS:
-            alert = self._success_correlation(
-                state, event.source_ip, tracked
-            )
+            alert = self._success_correlation(state, event.source_ip, tracked)
             if alert is not None:
                 alerts.append(alert)
 
@@ -374,9 +365,7 @@ class DetectionEngine:
         failure_time: datetime,
     ) -> list[Alert]:
         """Re-evaluate already-seen successes when a failure arrives out of order."""
-        window = timedelta(
-            seconds=self.settings.success_after_failures_window_seconds
-        )
+        window = timedelta(seconds=self.settings.success_after_failures_window_seconds)
         alerts: list[Alert] = []
         for record in state.events:
             if (
@@ -395,9 +384,7 @@ class DetectionEngine:
         success: _TrackedEvent,
     ) -> Alert | None:
         """Alert when enough compatible failures preceded a successful login."""
-        window = timedelta(
-            seconds=self.settings.success_after_failures_window_seconds
-        )
+        window = timedelta(seconds=self.settings.success_after_failures_window_seconds)
         start = success.timestamp - window
         failures = [
             record
@@ -411,7 +398,9 @@ class DetectionEngine:
 
         username = success.event.username
         if username is None:
-            usernames = {record.event.username for record in failures if record.event.username}
+            usernames = {
+                record.event.username for record in failures if record.event.username
+            }
             if len(usernames) == 1:
                 username = next(iter(usernames))
         related = [*failures, success]
@@ -433,7 +422,7 @@ class DetectionEngine:
         state: _SourceState,
         timestamp: datetime,
         window_seconds: int,
-        predicate,
+        predicate: Callable[[_TrackedEvent], bool],
     ) -> list[_TrackedEvent]:
         """Select records from the inclusive trailing window ending at timestamp."""
         start = timestamp - timedelta(seconds=window_seconds)
@@ -474,9 +463,9 @@ class DetectionEngine:
                 self.suppressed_alert_count += 1
                 return None
             state.suppressions[suppression_key] = last_seen
-        unique_refs = tuple(
-            dict.fromkeys(record.reference for record in records)
-        )[-self.settings.max_event_references :]
+        unique_refs = tuple(dict.fromkeys(record.reference for record in records))[
+            -self.settings.max_event_references :
+        ]
         return Alert(
             alert_id=uuid4().hex,
             rule_id=rule_id,
@@ -490,6 +479,7 @@ class DetectionEngine:
             event_count=len(records),
             supporting_event_refs=unique_refs,
         )
+
 
 def alert_to_dict(alert: Alert) -> dict[str, object]:
     """Convert an alert to a JSON-safe mapping."""

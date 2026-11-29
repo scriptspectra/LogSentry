@@ -6,8 +6,6 @@ from ipaddress import ip_address
 from itertools import count
 from pathlib import Path
 
-import pytest
-
 from logsentry.detection import (
     AlertSeverity,
     DetectionEngine,
@@ -83,9 +81,7 @@ def test_brute_force_threshold_emits_structured_high_alert() -> None:
     emitted = []
     for offset in range(3):
         emitted.extend(
-            engine.process(
-                event(START + timedelta(seconds=offset), username=None)
-            )
+            engine.process(event(START + timedelta(seconds=offset), username=None))
         )
 
     brute_force = alerts_for(emitted, "auth.brute_force")
@@ -105,7 +101,8 @@ def test_brute_force_window_is_inclusive_at_lower_boundary() -> None:
     """Include a failure exactly one configured window before the current one."""
     engine = DetectionEngine(settings())
     alerts = []
-    for timestamp in (START, START + timedelta(seconds=1), START + timedelta(seconds=60)):
+    timestamps = (START, START + timedelta(seconds=1), START + timedelta(seconds=60))
+    for timestamp in timestamps:
         alerts.extend(engine.process(event(timestamp, username=None)))
 
     assert len(alerts_for(alerts, "auth.brute_force")) == 1
@@ -115,7 +112,8 @@ def test_brute_force_ignores_events_just_outside_window() -> None:
     """Do not combine failures separated by more than the configured window."""
     engine = DetectionEngine(settings())
     alerts = []
-    for timestamp in (START, START + timedelta(seconds=1), START + timedelta(seconds=62)):
+    timestamps = (START, START + timedelta(seconds=1), START + timedelta(seconds=62))
+    for timestamp in timestamps:
         alerts.extend(engine.process(event(timestamp, username=None)))
 
     assert alerts_for(alerts, "auth.brute_force") == []
@@ -147,16 +145,12 @@ def test_password_spray_requires_failure_and_username_thresholds() -> None:
     emitted = []
     for offset, username in enumerate(("alice", "bob", "carol")):
         emitted.extend(
-            engine.process(
-                event(START + timedelta(seconds=offset), username=username)
-            )
+            engine.process(event(START + timedelta(seconds=offset), username=username))
         )
     assert alerts_for(emitted, "auth.password_spray") == []
 
     emitted.extend(
-        engine.process(
-            event(START + timedelta(seconds=3), username="alice")
-        )
+        engine.process(event(START + timedelta(seconds=3), username="alice"))
     )
     spray = alerts_for(emitted, "auth.password_spray")
     assert len(spray) == 1
@@ -171,9 +165,7 @@ def test_password_spray_does_not_count_repeated_same_username() -> None:
     emitted = []
     for offset in range(5):
         emitted.extend(
-            engine.process(
-                event(START + timedelta(seconds=offset), username="alice")
-            )
+            engine.process(event(START + timedelta(seconds=offset), username="alice"))
         )
 
     assert alerts_for(emitted, "auth.password_spray") == []
@@ -185,9 +177,7 @@ def test_repeated_failures_are_scoped_to_one_username() -> None:
     emitted = []
     for offset, username in enumerate(("alice", "bob", "alice", "alice")):
         emitted.extend(
-            engine.process(
-                event(START + timedelta(seconds=offset), username=username)
-            )
+            engine.process(event(START + timedelta(seconds=offset), username=username))
         )
 
     targeted = alerts_for(emitted, "auth.repeated_failures")
@@ -203,9 +193,10 @@ def test_success_after_failures_requires_compatible_username_when_available() ->
         settings(brute_force_threshold=20, repeated_failure_threshold=20)
     )
     for offset in range(3):
-        assert engine.process(
-            event(START + timedelta(seconds=offset), username="alice")
-        ) == []
+        assert (
+            engine.process(event(START + timedelta(seconds=offset), username="alice"))
+            == []
+        )
 
     wrong_user = event(
         START + timedelta(seconds=3),
@@ -219,9 +210,7 @@ def test_success_after_failures_requires_compatible_username_when_available() ->
         username="alice",
         event_type=EventType.AUTHENTICATION_SUCCESS,
     )
-    correlated = alerts_for(
-        engine.process(success), "auth.success_after_failures"
-    )
+    correlated = alerts_for(engine.process(success), "auth.success_after_failures")
     assert len(correlated) == 1
     assert correlated[0].username == "alice"
     assert correlated[0].severity is AlertSeverity.CRITICAL
@@ -232,13 +221,16 @@ def test_missing_ip_is_not_inferred_and_missing_user_stays_optional() -> None:
     """Require source IPs, while allowing IP-only rules for unknown usernames."""
     engine = DetectionEngine(settings())
     for offset in range(5):
-        assert engine.process(
-            event(
-                START + timedelta(seconds=offset),
-                source_ip=None,
-                username="alice",
+        assert (
+            engine.process(
+                event(
+                    START + timedelta(seconds=offset),
+                    source_ip=None,
+                    username="alice",
+                )
             )
-        ) == []
+            == []
+        )
     assert engine.tracked_source_count == 0
 
     emitted = []
@@ -269,9 +261,7 @@ def test_success_correlation_uses_ip_when_username_is_missing() -> None:
         username="alice",
         event_type=EventType.AUTHENTICATION_SUCCESS,
     )
-    correlated = alerts_for(
-        engine.process(success), "auth.success_after_failures"
-    )
+    correlated = alerts_for(engine.process(success), "auth.success_after_failures")
     assert len(correlated) == 1
     assert correlated[0].username == "alice"
 
@@ -319,21 +309,15 @@ def test_cooldown_suppresses_repeats_until_exact_expiry() -> None:
     initial = []
     for offset in range(3):
         initial.extend(
-            engine.process(
-                event(START + timedelta(seconds=offset), username=None)
-            )
+            engine.process(event(START + timedelta(seconds=offset), username=None))
         )
     assert len(alerts_for(initial, "auth.brute_force")) == 1
 
-    suppressed = engine.process(
-        event(START + timedelta(seconds=11), username=None)
-    )
+    suppressed = engine.process(event(START + timedelta(seconds=11), username=None))
     assert alerts_for(suppressed, "auth.brute_force") == []
     assert engine.suppressed_alert_count > 0
 
-    expired = engine.process(
-        event(START + timedelta(seconds=12), username=None)
-    )
+    expired = engine.process(event(START + timedelta(seconds=12), username=None))
     assert len(alerts_for(expired, "auth.brute_force")) == 1
 
 
@@ -462,10 +446,26 @@ def test_suppression_map_has_a_per_source_cap() -> None:
     emitted = []
     for offset, username in enumerate(("alice", "bob", "carol")):
         emitted.extend(
-            engine.process(
-                event(START + timedelta(seconds=offset), username=username)
-            )
+            engine.process(event(START + timedelta(seconds=offset), username=username))
         )
 
     assert len(alerts_for(emitted, "auth.repeated_failures")) == 1
     assert engine.suppressed_alert_count >= 2
+
+
+def test_suppression_keys_expire_and_allow_new_user_alerts() -> None:
+    """Release cooldown keys after their expiry so a new account can alert."""
+    engine = DetectionEngine(
+        settings(
+            repeated_failure_threshold=1,
+            alert_cooldown_seconds=10,
+            max_state_age_seconds=60,
+            max_suppression_keys_per_source=1,
+        )
+    )
+    first = engine.process(event(START, username="alice"))
+    assert len(alerts_for(first, "auth.repeated_failures")) == 1
+
+    next_user = engine.process(event(START + timedelta(seconds=61), username="bob"))
+
+    assert len(alerts_for(next_user, "auth.repeated_failures")) == 1

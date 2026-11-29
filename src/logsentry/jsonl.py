@@ -1,8 +1,8 @@
 """JSON Lines serialization for normalized events."""
 
+import json
 from datetime import datetime
 from ipaddress import ip_address
-import json
 from pathlib import Path
 
 from logsentry.events import EventType, NormalizedEvent

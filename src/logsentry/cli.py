@@ -196,9 +196,7 @@ def _ingest_stdin(stream: BinaryIO, source_file: Path, *, year: int | None) -> i
 
             supported_events += 1
             print(
-                json.dumps(
-                    normalized_event_to_dict(record), separators=(",", ":")
-                ),
+                json.dumps(normalized_event_to_dict(record), separators=(",", ":")),
                 flush=True,
             )
     except OSError as exc:

@@ -58,13 +58,13 @@ install system packages, change system log permissions, or require root.
 ## Start, check, and stop
 
 ```bash
+export LOGSENTRY_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/logsentry"
+export LOGSENTRY_EVENT_LOG="$LOGSENTRY_STATE_DIR/events.jsonl"
+export LOGSENTRY_ALERT_LOG="$LOGSENTRY_STATE_DIR/alerts.jsonl"
 export LOGSENTRY_AUTH_LOG=/var/log/auth.log
 scripts/install.sh
 scripts/start.sh
 scripts/healthcheck.sh
-tail -f "$LOGSENTRY_EVENT_LOG"
-tail -f "$LOGSENTRY_ALERT_LOG"
-scripts/stop.sh
 ```
 
 `start.sh` launches one detached monitor and reports startup errors in
@@ -74,18 +74,30 @@ reader, waits for stream processing to finish, and removes its PID file.
 `healthcheck.sh` returns status 0 when the recorded monitor process is alive and
 status 1 otherwise.
 
+In another terminal, set the same state paths and follow events or alerts:
+
+```bash
+export LOGSENTRY_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/logsentry"
+tail -f "$LOGSENTRY_STATE_DIR/alerts.jsonl"
+```
+
+Stop monitoring from the first terminal with `scripts/stop.sh`.
+
 For a synthetic, non-privileged manual check, use a temporary file:
 
 ```bash
-tmp_auth_log=$(mktemp)
-export LOGSENTRY_AUTH_LOG="$tmp_auth_log"
+tmp_dir=$(mktemp -d)
+export LOGSENTRY_AUTH_LOG="$tmp_dir/auth.log"
+export LOGSENTRY_STATE_DIR="$tmp_dir/state"
+export LOGSENTRY_EVENT_LOG="$LOGSENTRY_STATE_DIR/events.jsonl"
+export LOGSENTRY_ALERT_LOG="$LOGSENTRY_STATE_DIR/alerts.jsonl"
+touch "$LOGSENTRY_AUTH_LOG"
 scripts/start.sh
 printf '%s testhost sshd[4321]: Failed password for demo from 192.0.2.10 port 51000 ssh2\n' \
-  "$(date '+%b %d %H:%M:%S')" >> "$tmp_auth_log"
+  "$(date '+%b %d %H:%M:%S')" >> "$LOGSENTRY_AUTH_LOG"
 sleep 1
 tail -n 5 "$LOGSENTRY_EVENT_LOG"
 scripts/stop.sh
-rm -f -- "$tmp_auth_log"
 ```
 
 This example line is synthetic and should not be confused with real system
