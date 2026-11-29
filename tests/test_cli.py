@@ -4,10 +4,15 @@ import json
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
+from datetime import datetime
+from ipaddress import ip_address
 
 import pytest
 
 from logsentry import cli
+from logsentry.detection import AlertSeverity
+from logsentry.events import EventType, NormalizedEvent
+from logsentry.jsonl import normalized_event_to_dict
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "synthetic_auth.log"
 
@@ -89,3 +94,63 @@ def test_stdin_ingestion_emits_normalized_json_line(
     assert event["source_ip"] == "192.0.2.1"
     assert event["source_file"] == "tail"
     assert event["timestamp_timezone"] is None
+
+
+def test_detection_cli_consumes_normalized_json_lines(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """Run normalized events through the configured stdin detection command."""
+    config_path = tmp_path / "detection.toml"
+    config_path.write_text(
+        "[detection]\nbrute_force_threshold = 2\n"
+        "repeated_failure_threshold = 20\n",
+        encoding="utf-8",
+    )
+    events = [
+        NormalizedEvent(
+            timestamp=datetime(2026, 1, 1, 12, 0, offset),
+            hostname="synthetic-host",
+            service="sshd",
+            process_id=1234 + offset,
+            event_type=EventType.AUTHENTICATION_FAILURE,
+            username=None,
+            source_ip=ip_address("203.0.113.20"),
+            source_port=50000 + offset,
+            raw_line=f"synthetic {offset}",
+            source_file=Path("synthetic.log"),
+        )
+        for offset in range(2)
+    ]
+    normalized_lines = "".join(
+        json.dumps(normalized_event_to_dict(event)) + "\n" for event in events
+    )
+    monkeypatch.setattr(
+        "sys.argv", ["logsentry", "--config", str(config_path), "detect", "--stdin"]
+    )
+    monkeypatch.setattr(
+        "sys.stdin", SimpleNamespace(buffer=BytesIO(normalized_lines.encode()))
+    )
+
+    assert cli.main() == 0
+
+    output = capsys.readouterr()
+    alert = json.loads(output.out)
+    assert alert["rule_id"] == "auth.brute_force"
+    assert alert["severity"] == AlertSeverity.HIGH.value
+    assert alert["source_ip"] == "203.0.113.20"
+    assert "alerts=1" in output.err
+
+
+def test_detection_cli_reports_invalid_json_and_returns_nonzero(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Continue through a malformed JSONL record and surface stream failure."""
+    monkeypatch.setattr("sys.argv", ["logsentry", "detect", "--stdin"])
+    monkeypatch.setattr(
+        "sys.stdin", SimpleNamespace(buffer=BytesIO(b"{broken\n"))
+    )
+
+    assert cli.main() == 2
+    assert "line 1 [malformed event JSON]" in capsys.readouterr().err

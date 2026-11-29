@@ -9,6 +9,7 @@ from typing import BinaryIO
 
 from logsentry import __version__
 from logsentry.config import ConfigError, load_config
+from logsentry.detection import Alert, DetectionEngine, alert_to_dict
 from logsentry.events import NormalizedEvent
 from logsentry.ingestion import (
     IngestionError,
@@ -17,6 +18,11 @@ from logsentry.ingestion import (
     ParsingIssue,
     ingest_file,
     iter_ingest_lines,
+)
+from logsentry.jsonl import (
+    EventJSONError,
+    normalized_event_from_json_line,
+    normalized_event_to_dict,
 )
 from logsentry.logging_config import configure_logging
 
@@ -64,6 +70,16 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         help="explicit year for traditional syslog timestamps without a year",
     )
+    detect_parser = subparsers.add_parser(
+        "detect",
+        help="detect suspicious behavior in normalized JSON Lines events",
+        description="Read normalized authentication events from stdin and emit alerts.",
+    )
+    detect_parser.add_argument(
+        "--stdin",
+        action="store_true",
+        help="read normalized JSON Lines events from stdin",
+    )
     return parser
 
 
@@ -102,6 +118,11 @@ def main() -> int:
             print(f"logsentry: error: {exc}", file=sys.stderr)
             return 2
         _print_ingestion_result(result)
+    elif args.command == "detect":
+        if not args.stdin:
+            parser.error("detect currently requires --stdin")
+        settings = config.detection if args.config is not None else None
+        return _detect_stdin(sys.stdin.buffer, DetectionEngine(settings))
 
     return 0
 
@@ -175,7 +196,9 @@ def _ingest_stdin(stream: BinaryIO, source_file: Path, *, year: int | None) -> i
 
             supported_events += 1
             print(
-                json.dumps(_event_as_json(record), separators=(",", ":")),
+                json.dumps(
+                    normalized_event_to_dict(record), separators=(",", ":")
+                ),
                 flush=True,
             )
     except OSError as exc:
@@ -192,20 +215,41 @@ def _ingest_stdin(stream: BinaryIO, source_file: Path, *, year: int | None) -> i
     return 0
 
 
-def _event_as_json(event: NormalizedEvent) -> dict[str, object]:
-    """Convert an event to a JSON-safe representation without timezone claims."""
-    return {
-        "timestamp": event.timestamp.isoformat(sep=" "),
-        "timestamp_timezone": None,
-        "hostname": event.hostname,
-        "service": event.service,
-        "process_id": event.process_id,
-        "event_type": event.event_type.value,
-        "username": event.username,
-        "source_ip": str(event.source_ip) if event.source_ip is not None else None,
-        "source_port": event.source_port,
-        "authentication_method": event.authentication_method,
-        "invalid_user": event.invalid_user,
-        "raw_line": event.raw_line,
-        "source_file": str(event.source_file),
-    }
+def _detect_stdin(stream: BinaryIO, engine: DetectionEngine) -> int:
+    """Consume normalized JSON Lines and write each structured alert promptly."""
+    lines_processed = 0
+    alerts_emitted = 0
+    invalid_records = 0
+    try:
+        for line_number, raw_line in enumerate(stream, start=1):
+            lines_processed = line_number
+            try:
+                event = normalized_event_from_json_line(raw_line)
+            except EventJSONError as exc:
+                invalid_records += 1
+                print(
+                    f"stdin: line {line_number} [malformed event JSON]: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                continue
+
+            for alert in engine.process(event):
+                _print_alert(alert)
+                alerts_emitted += 1
+    except OSError as exc:
+        print(f"logsentry: error: unable to read event stream: {exc}", file=sys.stderr)
+        return 2
+
+    print(
+        f"Detection stream ended: lines={lines_processed} alerts={alerts_emitted} "
+        f"invalid={invalid_records} suppressed={engine.suppressed_alert_count}",
+        file=sys.stderr,
+        flush=True,
+    )
+    return 2 if invalid_records else 0
+
+
+def _print_alert(alert: Alert) -> None:
+    """Write one alert as a flushed JSON Lines object."""
+    print(json.dumps(alert_to_dict(alert), separators=(",", ":")), flush=True)

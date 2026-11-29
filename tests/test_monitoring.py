@@ -89,16 +89,55 @@ def test_monitor_waits_for_a_missing_log_file(tmp_path: Path) -> None:
         _run_script("stop.sh", env)
 
 
+def test_monitor_preserves_events_and_writes_detection_alerts(
+    tmp_path: Path,
+) -> None:
+    """Keep the normalized event stream while alerting on appended failures."""
+    auth_log = tmp_path / "auth.log"
+    auth_log.touch()
+    env = _monitor_environment(tmp_path, auth_log)
+    config_path = tmp_path / "logsentry.toml"
+    config_path.write_text(
+        "[detection]\nbrute_force_threshold = 2\n"
+        "repeated_failure_threshold = 20\n",
+        encoding="utf-8",
+    )
+    env["LOGSENTRY_CONFIG"] = str(config_path)
+    _start_monitor(env)
+
+    try:
+        _append_entry(auth_log, "first-user", "192.0.2.14")
+        _append_entry(auth_log, "second-user", "192.0.2.14")
+        events = _wait_for_events(Path(env["LOGSENTRY_EVENT_LOG"]), 2)
+        alerts = _wait_for_events(Path(env["LOGSENTRY_ALERT_LOG"]), 1)
+
+        assert [item["username"] for item in events[:2]] == [
+            "first-user",
+            "second-user",
+        ]
+        assert alerts[0]["rule_id"] == "auth.brute_force"
+        assert alerts[0]["source_ip"] == "192.0.2.14"
+    finally:
+        stopped = _run_script("stop.sh", env)
+
+    assert stopped.returncode == 0
+    assert not Path(env["LOGSENTRY_PID_FILE"]).exists()
+
+
 def _monitor_environment(tmp_path: Path, auth_log: Path) -> dict[str, str]:
     """Build isolated paths and executable settings for a monitor process."""
     state_dir = tmp_path / "state"
+    config_path = tmp_path / "logsentry.toml"
+    config_path.write_text("[detection]\n", encoding="utf-8")
     return {
         **os.environ,
         "LOGSENTRY_AUTH_LOG": str(auth_log),
+        "LOGSENTRY_CONFIG": str(config_path),
         "LOGSENTRY_STATE_DIR": str(state_dir),
         "LOGSENTRY_PID_FILE": str(state_dir / "monitor.pid"),
         "LOGSENTRY_MONITOR_LOG": str(state_dir / "monitor.log"),
         "LOGSENTRY_EVENT_LOG": str(state_dir / "events.jsonl"),
+        "LOGSENTRY_ALERT_LOG": str(state_dir / "alerts.jsonl"),
         "LOGSENTRY_LOCK_FILE": str(state_dir / "monitor.lock"),
         "LOGSENTRY_BIN": str(LOGSENTRY_BIN),
     }

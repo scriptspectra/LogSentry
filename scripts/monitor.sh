@@ -9,7 +9,7 @@ require_command flock
 require_logsentry
 
 ensure_monitor_directories
-touch -- "$LOGSENTRY_MONITOR_LOG" "$LOGSENTRY_EVENT_LOG"
+touch -- "$LOGSENTRY_MONITOR_LOG" "$LOGSENTRY_EVENT_LOG" "$LOGSENTRY_ALERT_LOG"
 exec 9> "$LOGSENTRY_LOCK_FILE"
 if ! flock -n 9; then
     monitor_log INFO "monitor already holds the lock"
@@ -17,7 +17,7 @@ if ! flock -n 9; then
 fi
 
 TAIL_PID=
-PARSER_PID=
+PIPELINE_PID=
 
 cleanup() {
     local exit_status=$?
@@ -26,23 +26,29 @@ cleanup() {
     if [[ -n $TAIL_PID ]] && kill -0 "$TAIL_PID" 2>/dev/null; then
         kill -TERM "$TAIL_PID" 2>/dev/null || true
     fi
-    if [[ -n $PARSER_PID ]] && kill -0 "$PARSER_PID" 2>/dev/null; then
-        for _ in {1..20}; do
-            kill -0 "$PARSER_PID" 2>/dev/null || break
+    if [[ -n $PIPELINE_PID ]] && kill -0 "$PIPELINE_PID" 2>/dev/null; then
+        for _ in {1..50}; do
+            kill -0 "$PIPELINE_PID" 2>/dev/null || break
             sleep 0.1
         done
-        kill -TERM "$PARSER_PID" 2>/dev/null || true
+        if kill -0 "$PIPELINE_PID" 2>/dev/null; then
+            monitor_log ERROR "event pipeline did not stop after tail EOF" || true
+            kill -TERM "$PIPELINE_PID" 2>/dev/null || true
+        fi
     fi
     if [[ -n $TAIL_PID ]]; then
         wait "$TAIL_PID" 2>/dev/null || true
     fi
-    if [[ -n $PARSER_PID ]]; then
-        wait "$PARSER_PID" 2>/dev/null || true
+    if [[ -n $PIPELINE_PID ]]; then
+        wait "$PIPELINE_PID" 2>/dev/null || true
     fi
     exec 3<&- 2>/dev/null || true
 
     if [[ -r $LOGSENTRY_PID_FILE ]] && [[ $(< "$LOGSENTRY_PID_FILE") == "$$" ]]; then
         rm -f -- "$LOGSENTRY_PID_FILE"
+    fi
+    if (( exit_status != 0 )); then
+        monitor_log ERROR "event pipeline exited with status $exit_status" || true
     fi
     monitor_log INFO "monitor stopped" || true
     exit "$exit_status"
@@ -57,9 +63,15 @@ exec 3< <(
 )
 TAIL_PID=$!
 
-"$LOGSENTRY_BIN" ingest --stdin --source "$LOGSENTRY_AUTH_LOG" \
-    <&3 >> "$LOGSENTRY_EVENT_LOG" 2>> "$LOGSENTRY_MONITOR_LOG" &
-PARSER_PID=$!
+(
+    set -o pipefail
+    "$LOGSENTRY_BIN" ingest --stdin --source "$LOGSENTRY_AUTH_LOG" <&3 \
+        2>> "$LOGSENTRY_MONITOR_LOG" |
+        tee -a -- "$LOGSENTRY_EVENT_LOG" 2>> "$LOGSENTRY_MONITOR_LOG" |
+        "$LOGSENTRY_BIN" --config "$LOGSENTRY_CONFIG" detect --stdin \
+            >> "$LOGSENTRY_ALERT_LOG" 2>> "$LOGSENTRY_MONITOR_LOG"
+) &
+PIPELINE_PID=$!
 
 sleep 0.2
 pid_tmp="$LOGSENTRY_PID_FILE.tmp.$$"
@@ -67,4 +79,4 @@ printf '%s\n' "$$" > "$pid_tmp"
 mv -f -- "$pid_tmp" "$LOGSENTRY_PID_FILE"
 monitor_log INFO "monitor started for $LOGSENTRY_AUTH_LOG"
 
-wait "$PARSER_PID"
+wait "$PIPELINE_PID"

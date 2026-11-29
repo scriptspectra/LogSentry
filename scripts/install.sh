@@ -12,7 +12,7 @@ require_logsentry
 
 "$LOGSENTRY_BIN" --version
 ensure_monitor_directories
-touch -- "$LOGSENTRY_MONITOR_LOG" "$LOGSENTRY_EVENT_LOG"
+touch -- "$LOGSENTRY_MONITOR_LOG" "$LOGSENTRY_EVENT_LOG" "$LOGSENTRY_ALERT_LOG"
 chmod +x \
     "$LOGSENTRY_SCRIPT_DIR/monitor.sh" \
     "$LOGSENTRY_SCRIPT_DIR/start.sh" \

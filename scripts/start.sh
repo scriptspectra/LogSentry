@@ -8,7 +8,7 @@ require_gnu_tail
 require_command flock
 require_logsentry
 ensure_monitor_directories
-touch -- "$LOGSENTRY_MONITOR_LOG" "$LOGSENTRY_EVENT_LOG"
+touch -- "$LOGSENTRY_MONITOR_LOG" "$LOGSENTRY_EVENT_LOG" "$LOGSENTRY_ALERT_LOG"
 
 if monitor_is_running; then
     printf 'LogSentry monitor is already running (pid %s).\n' "$(read_monitor_pid)"

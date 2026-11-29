@@ -3,6 +3,7 @@
 LOGSENTRY_SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 LOGSENTRY_PROJECT_ROOT=$(cd -- "$LOGSENTRY_SCRIPT_DIR/.." && pwd)
 LOGSENTRY_AUTH_LOG=${LOGSENTRY_AUTH_LOG:-/var/log/auth.log}
+LOGSENTRY_CONFIG=${LOGSENTRY_CONFIG:-"$LOGSENTRY_PROJECT_ROOT/config/logsentry.example.toml"}
 
 if [[ -z ${LOGSENTRY_BIN:-} ]]; then
     if [[ -x "$LOGSENTRY_PROJECT_ROOT/.venv/bin/logsentry" ]]; then
@@ -24,6 +25,7 @@ LOGSENTRY_PID_FILE=${LOGSENTRY_PID_FILE:-"$LOGSENTRY_STATE_DIR/monitor.pid"}
 LOGSENTRY_LOCK_FILE=${LOGSENTRY_LOCK_FILE:-"$LOGSENTRY_STATE_DIR/monitor.lock"}
 LOGSENTRY_MONITOR_LOG=${LOGSENTRY_MONITOR_LOG:-"$LOGSENTRY_STATE_DIR/monitor.log"}
 LOGSENTRY_EVENT_LOG=${LOGSENTRY_EVENT_LOG:-"$LOGSENTRY_STATE_DIR/events.jsonl"}
+LOGSENTRY_ALERT_LOG=${LOGSENTRY_ALERT_LOG:-"$LOGSENTRY_STATE_DIR/alerts.jsonl"}
 
 require_command() {
     if ! command -v "$1" >/dev/null 2>&1; then
@@ -88,5 +90,6 @@ ensure_monitor_directories() {
         "$(dirname -- "$LOGSENTRY_PID_FILE")" \
         "$(dirname -- "$LOGSENTRY_LOCK_FILE")" \
         "$(dirname -- "$LOGSENTRY_MONITOR_LOG")" \
-        "$(dirname -- "$LOGSENTRY_EVENT_LOG")"
+        "$(dirname -- "$LOGSENTRY_EVENT_LOG")" \
+        "$(dirname -- "$LOGSENTRY_ALERT_LOG")"
 }

@@ -12,7 +12,11 @@ Monitoring is implemented in Bash, not as a Python polling loop:
 3. Python's existing ingestion adapter calls the same OpenSSH/PAM parser used
    for file ingestion. Supported events are written as one JSON object per line;
    malformed lines and stream summaries go to the operational log.
-4. Unsupported records are counted and summarized when monitoring stops. They
+4. `tee` appends normalized events to the event log while forwarding the same
+   stream to `logsentry detect --stdin`. Structured alert JSON Lines are
+   appended separately to the alert log, with thresholds loaded from
+   `LOGSENTRY_CONFIG`.
+5. Unsupported records are counted and summarized when monitoring stops. They
    are not mistaken for authentication events or individually logged, avoiding
    noise from unrelated syslog records.
 
@@ -40,6 +44,8 @@ The scripts use environment variables for their configuration:
 | `LOGSENTRY_LOCK_FILE` | `$LOGSENTRY_STATE_DIR/monitor.lock` | Singleton monitor lock |
 | `LOGSENTRY_MONITOR_LOG` | `$LOGSENTRY_STATE_DIR/monitor.log` | Operational and parse issue messages |
 | `LOGSENTRY_EVENT_LOG` | `$LOGSENTRY_STATE_DIR/events.jsonl` | Normalized JSON Lines events |
+| `LOGSENTRY_ALERT_LOG` | `$LOGSENTRY_STATE_DIR/alerts.jsonl` | Structured detection alerts |
+| `LOGSENTRY_CONFIG` | Project `config/logsentry.example.toml` | Detection thresholds used by the live pipeline |
 
 Export overrides in the shell so the same values are available to `start.sh`,
 `healthcheck.sh`, and `stop.sh`. The state and event logs are created with
@@ -57,6 +63,7 @@ scripts/install.sh
 scripts/start.sh
 scripts/healthcheck.sh
 tail -f "$LOGSENTRY_EVENT_LOG"
+tail -f "$LOGSENTRY_ALERT_LOG"
 scripts/stop.sh
 ```
 
@@ -112,6 +119,5 @@ LogSentry as root.
 - **Restart behavior:** restarting intentionally starts at the current end of
   the file to avoid replaying old records. Exactly-once delivery is not
   guaranteed.
-- Only supported traditional syslog OpenSSH/PAM messages become events.
-  Detection, alerting, journald ingestion, and service-manager integration are
-  outside this phase.
+- Detection rules and their limits are described in [detection.md](detection.md).
+  Journald ingestion and service-manager integration are not implemented.

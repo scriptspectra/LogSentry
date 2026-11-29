@@ -10,5 +10,9 @@ LogSentry reads TOML configuration files when given `--config`. The
 Both sections and their settings are optional. Unknown keys and invalid values
 are rejected so that misspellings do not silently change behavior. Ingestion
 currently accepts its input path directly on the command line; configured
-`analysis.log_files` values are reserved for later integration. Detection and
-threat analysis are not yet implemented.
+`analysis.log_files` values are reserved for later integration.
+
+The optional `[detection]` table configures the authentication detection
+engine. It controls per-IP failure thresholds and windows, successful-login
+correlation, alert cooldown, and upper bounds on retained state. See
+[detection.md](detection.md) for rule definitions and defaults.

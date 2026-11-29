@@ -1,10 +1,11 @@
 """TOML configuration loading and validation."""
 
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
+from logsentry.detection import DetectionSettings
 from logsentry.logging_config import VALID_LOG_LEVELS
 
 
@@ -18,6 +19,7 @@ class Config:
 
     logging_level: str = "INFO"
     log_files: tuple[Path, ...] = ()
+    detection: DetectionSettings = field(default_factory=DetectionSettings)
 
 
 def load_config(path: str | Path) -> Config:
@@ -33,11 +35,17 @@ def load_config(path: str | Path) -> Config:
         message = f"Invalid TOML in configuration file {config_path}: {exc}"
         raise ConfigError(message) from exc
 
-    _check_keys(data, {"logging", "analysis"}, "root")
+    _check_keys(data, {"logging", "analysis", "detection"}, "root")
     logging_settings = _section(data, "logging")
     analysis_settings = _section(data, "analysis")
+    detection_settings = _section(data, "detection")
     _check_keys(logging_settings, {"level"}, "logging")
     _check_keys(analysis_settings, {"log_files"}, "analysis")
+    _check_keys(
+        detection_settings,
+        {setting.name for setting in fields(DetectionSettings)},
+        "detection",
+    )
 
     level = logging_settings.get("level", "INFO")
     if not isinstance(level, str) or level.upper() not in VALID_LOG_LEVELS:
@@ -56,7 +64,11 @@ def load_config(path: str | Path) -> Config:
             )
         log_files.append(Path(value))
 
-    return Config(logging_level=level.upper(), log_files=tuple(log_files))
+    return Config(
+        logging_level=level.upper(),
+        log_files=tuple(log_files),
+        detection=_load_detection_settings(detection_settings),
+    )
 
 
 def _section(data: dict[str, Any], name: str) -> dict[str, Any]:
@@ -73,3 +85,14 @@ def _check_keys(data: dict[str, Any], allowed: set[str], section: str) -> None:
     if unknown:
         names = ", ".join(sorted(unknown))
         raise ConfigError(f"Unknown key(s) in {section}: {names}")
+
+
+def _load_detection_settings(data: dict[str, Any]) -> DetectionSettings:
+    """Validate TOML scalar types and construct detection thresholds."""
+    for key, value in data.items():
+        if type(value) is not int:
+            raise ConfigError(f"detection.{key} must be an integer")
+    try:
+        return DetectionSettings(**data)
+    except ValueError as exc:
+        raise ConfigError(f"Invalid detection configuration: {exc}") from exc

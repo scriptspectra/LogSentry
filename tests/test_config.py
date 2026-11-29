@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from logsentry.config import Config, ConfigError, load_config
+from logsentry.detection import DetectionSettings
 
 
 def test_load_config_with_values(tmp_path: Path) -> None:
@@ -30,6 +31,21 @@ def test_load_config_defaults(tmp_path: Path) -> None:
     assert load_config(config_file) == Config()
 
 
+def test_load_detection_settings(tmp_path: Path) -> None:
+    """Load selected detection thresholds while retaining other safe defaults."""
+    config_file = tmp_path / "logsentry.toml"
+    config_file.write_text(
+        "[detection]\nbrute_force_threshold = 7\nalert_cooldown_seconds = 0\n",
+        encoding="utf-8",
+    )
+
+    config = load_config(config_file)
+
+    assert config.detection.brute_force_threshold == 7
+    assert config.detection.alert_cooldown_seconds == 0
+    assert config.detection.password_spray_min_usernames == 5
+
+
 @pytest.mark.parametrize(
     "contents",
     [
@@ -40,6 +56,10 @@ def test_load_config_defaults(tmp_path: Path) -> None:
         "unexpected = true\n",
         'logging = "INFO"\n',
         '[logging\nlevel = "INFO"\n',
+        "[detection]\nbrute_force_threshold = true\n",
+        "[detection]\nbrute_force_threshold = 0\n",
+        "[detection]\nunknown_rule = 1\n",
+        "[detection]\nmax_state_age_seconds = 10\n",
     ],
 )
 def test_load_config_rejects_invalid_settings(tmp_path: Path, contents: str) -> None:

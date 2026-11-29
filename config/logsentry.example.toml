@@ -3,3 +3,22 @@ level = "INFO"
 
 [analysis]
 log_files = []
+
+[detection]
+brute_force_threshold = 5
+brute_force_window_seconds = 300
+password_spray_min_failures = 10
+password_spray_min_usernames = 5
+password_spray_window_seconds = 600
+repeated_failure_threshold = 3
+repeated_failure_window_seconds = 600
+success_after_failures_threshold = 5
+success_after_failures_window_seconds = 900
+invalid_user_enumeration_min_usernames = 5
+invalid_user_enumeration_window_seconds = 600
+alert_cooldown_seconds = 900
+max_state_age_seconds = 3600
+max_tracked_sources = 1024
+max_events_per_source = 1000
+max_suppression_keys_per_source = 256
+max_event_references = 20
