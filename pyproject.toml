@@ -10,6 +10,14 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = { file = "LICENSE" }
 authors = [{ name = "LogSentry contributors" }]
+dependencies = [
+    "alembic>=1.13,<2",
+    "fastapi>=0.115,<1",
+    "psycopg[binary]>=3.2,<4",
+    "pydantic>=2.8,<3",
+    "sqlalchemy>=2.0,<3",
+    "uvicorn[standard]>=0.30,<1",
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
@@ -21,6 +29,14 @@ classifiers = [
 
 [project.scripts]
 logsentry = "logsentry.cli:main"
+logsentry-api = "logsentry.backend.cli:main"
+
+[project.optional-dependencies]
+dev = [
+    "httpx>=0.27,<1",
+    "pytest>=8.3,<9",
+    "ruff>=0.8,<1",
+]
 
 [tool.setuptools.dynamic]
 version = { attr = "logsentry.__version__" }

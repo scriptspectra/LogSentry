@@ -7,6 +7,7 @@ umask 077
 require_gnu_tail
 require_command flock
 require_logsentry
+validate_backend_settings
 ensure_monitor_directories
 touch -- "$LOGSENTRY_MONITOR_LOG" "$LOGSENTRY_EVENT_LOG" "$LOGSENTRY_ALERT_LOG"
 

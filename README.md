@@ -18,7 +18,7 @@ install the package and development tools:
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install --editable . pytest ruff
+python -m pip install --editable '.[dev]'
 ```
 
 Check the installed command:
@@ -107,6 +107,34 @@ For ongoing monitoring, use `scripts/start.sh`; it connects the parser and
 detection command while preserving events and appending alerts to separate
 files.
 
+## Central backend (Phase 5)
+
+LogSentry includes an optional FastAPI and PostgreSQL backend for workspace
+users, Linux collectors, normalized events, alerts, incidents, and audit data.
+Local CLI and monitoring remain usable without a backend. See the [backend
+guide](docs/backend.md), [database guide](docs/database.md), [API reference](docs/api.md),
+and [collector integration guide](docs/collector-integration.md).
+
+Start the PostgreSQL database and API in WSL Ubuntu after creating a real `.env`
+from `.env.example` and replacing both placeholder secrets:
+
+```bash
+docker compose up --build -d
+curl http://127.0.0.1:8000/health/ready
+```
+
+In development, the API can also run against SQLite with
+`logsentry-api serve`. Production deployments require PostgreSQL, a strong
+`LOGSENTRY_SECRET_KEY`, disabled development registration, and TLS for external
+collector traffic. Database tables are created by Alembic migrations; the API
+does not create production tables at startup.
+
+Collectors can persist locally and queue backend delivery with an SQLite
+outbox. To enable it, configure `LOGSENTRY_BACKEND_URL` and
+`LOGSENTRY_COLLECTOR_TOKEN` in the monitor's process environment, then register
+the collector as described in the [collector integration guide](docs/collector-integration.md).
+Queued records are removed only after the backend confirms the full batch.
+
 ## Development checks
 
 ```bash
@@ -117,6 +145,9 @@ ruff format --check .
 
 The monitor integration tests use temporary synthetic logs and GNU `tail`; they
 never read or modify the system authentication log.
+
+Backend tests use isolated SQLite databases and synthetic payloads. Docker and
+PostgreSQL are optional for local unit tests.
 
 ## License
 

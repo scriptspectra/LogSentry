@@ -4,6 +4,7 @@ LOGSENTRY_SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 LOGSENTRY_PROJECT_ROOT=$(cd -- "$LOGSENTRY_SCRIPT_DIR/.." && pwd)
 LOGSENTRY_AUTH_LOG=${LOGSENTRY_AUTH_LOG:-/var/log/auth.log}
 LOGSENTRY_CONFIG=${LOGSENTRY_CONFIG:-"$LOGSENTRY_PROJECT_ROOT/config/logsentry.example.toml"}
+LOGSENTRY_BACKEND_URL=${LOGSENTRY_BACKEND_URL:-}
 
 if [[ -z ${LOGSENTRY_BIN:-} ]]; then
     if [[ -x "$LOGSENTRY_PROJECT_ROOT/.venv/bin/logsentry" ]]; then
@@ -26,6 +27,7 @@ LOGSENTRY_LOCK_FILE=${LOGSENTRY_LOCK_FILE:-"$LOGSENTRY_STATE_DIR/monitor.lock"}
 LOGSENTRY_MONITOR_LOG=${LOGSENTRY_MONITOR_LOG:-"$LOGSENTRY_STATE_DIR/monitor.log"}
 LOGSENTRY_EVENT_LOG=${LOGSENTRY_EVENT_LOG:-"$LOGSENTRY_STATE_DIR/events.jsonl"}
 LOGSENTRY_ALERT_LOG=${LOGSENTRY_ALERT_LOG:-"$LOGSENTRY_STATE_DIR/alerts.jsonl"}
+LOGSENTRY_OUTBOX_DB=${LOGSENTRY_OUTBOX_DB:-"$LOGSENTRY_STATE_DIR/backend-outbox.sqlite3"}
 
 require_command() {
     if ! command -v "$1" >/dev/null 2>&1; then
@@ -44,6 +46,23 @@ require_logsentry() {
         printf 'logsentry monitor: command not found: %s\n' "$LOGSENTRY_BIN" >&2
         return 1
     fi
+}
+
+validate_backend_settings() {
+    if [[ -z $LOGSENTRY_BACKEND_URL ]]; then
+        return 0
+    fi
+    if [[ -z ${LOGSENTRY_COLLECTOR_TOKEN:-} ]]; then
+        printf 'logsentry monitor: LOGSENTRY_COLLECTOR_TOKEN is required with backend delivery\n' >&2
+        return 1
+    fi
+    case "$LOGSENTRY_BACKEND_URL" in
+        https://*|http://*) ;;
+        *)
+            printf 'logsentry monitor: backend URL must use http:// or https://\n' >&2
+            return 1
+            ;;
+    esac
 }
 
 require_gnu_tail() {
@@ -91,5 +110,6 @@ ensure_monitor_directories() {
         "$(dirname -- "$LOGSENTRY_LOCK_FILE")" \
         "$(dirname -- "$LOGSENTRY_MONITOR_LOG")" \
         "$(dirname -- "$LOGSENTRY_EVENT_LOG")" \
-        "$(dirname -- "$LOGSENTRY_ALERT_LOG")"
+        "$(dirname -- "$LOGSENTRY_ALERT_LOG")" \
+        "$(dirname -- "$LOGSENTRY_OUTBOX_DB")"
 }

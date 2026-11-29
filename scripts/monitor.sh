@@ -7,6 +7,7 @@ umask 077
 require_gnu_tail
 require_command flock
 require_logsentry
+validate_backend_settings
 
 ensure_monitor_directories
 touch -- "$LOGSENTRY_MONITOR_LOG" "$LOGSENTRY_EVENT_LOG" "$LOGSENTRY_ALERT_LOG"
@@ -27,7 +28,7 @@ cleanup() {
         kill -TERM "$TAIL_PID" 2>/dev/null || true
     fi
     if [[ -n $PIPELINE_PID ]] && kill -0 "$PIPELINE_PID" 2>/dev/null; then
-        for _ in {1..50}; do
+        for _ in {1..70}; do
             kill -0 "$PIPELINE_PID" 2>/dev/null || break
             sleep 0.1
         done
@@ -63,13 +64,22 @@ exec 3< <(
 )
 TAIL_PID=$!
 
+process_args=(
+    --config "$LOGSENTRY_CONFIG"
+    process --stdin
+    --event-log "$LOGSENTRY_EVENT_LOG"
+    --alert-log "$LOGSENTRY_ALERT_LOG"
+    --outbox-db "$LOGSENTRY_OUTBOX_DB"
+)
+if [[ -n $LOGSENTRY_BACKEND_URL ]]; then
+    process_args+=(--backend-url "$LOGSENTRY_BACKEND_URL")
+fi
+
 (
     set -o pipefail
     "$LOGSENTRY_BIN" ingest --stdin --source "$LOGSENTRY_AUTH_LOG" <&3 \
         2>> "$LOGSENTRY_MONITOR_LOG" |
-        tee -a -- "$LOGSENTRY_EVENT_LOG" 2>> "$LOGSENTRY_MONITOR_LOG" |
-        "$LOGSENTRY_BIN" --config "$LOGSENTRY_CONFIG" detect --stdin \
-            >> "$LOGSENTRY_ALERT_LOG" 2>> "$LOGSENTRY_MONITOR_LOG"
+        "$LOGSENTRY_BIN" "${process_args[@]}" 2>> "$LOGSENTRY_MONITOR_LOG"
 ) &
 PIPELINE_PID=$!
 

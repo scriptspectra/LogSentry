@@ -8,8 +8,14 @@ from pathlib import Path
 from typing import BinaryIO
 
 from logsentry import __version__
+from logsentry.backend.delivery import DeliverySettings
+from logsentry.backend.stream import (
+    backend_url_from_env,
+    collector_token_from_env,
+    process_stream,
+)
 from logsentry.config import ConfigError, load_config
-from logsentry.detection import Alert, DetectionEngine, alert_to_dict
+from logsentry.detection import Alert, DetectionEngine, DetectionSettings, alert_to_dict
 from logsentry.events import NormalizedEvent
 from logsentry.ingestion import (
     IngestionError,
@@ -80,6 +86,34 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="read normalized JSON Lines events from stdin",
     )
+    process_parser = subparsers.add_parser(
+        "process",
+        help="persist normalized events locally, detect alerts, and optionally deliver",
+        description=(
+            "Read normalized JSON Lines, preserve local event/alert logs, and "
+            "optionally queue secure backend delivery."
+        ),
+    )
+    process_parser.add_argument(
+        "--stdin", action="store_true", help="read normalized events from stdin"
+    )
+    process_parser.add_argument(
+        "--event-log", type=Path, required=True, help="local normalized event JSONL log"
+    )
+    process_parser.add_argument(
+        "--alert-log", type=Path, required=True, help="local structured alert JSONL log"
+    )
+    process_parser.add_argument(
+        "--outbox-db",
+        type=Path,
+        help=(
+            "durable SQLite delivery queue (required when backend delivery is enabled)"
+        ),
+    )
+    process_parser.add_argument(
+        "--backend-url",
+        help="central backend base URL (or LOGSENTRY_BACKEND_URL)",
+    )
     return parser
 
 
@@ -123,6 +157,26 @@ def main() -> int:
             parser.error("detect currently requires --stdin")
         settings = config.detection if args.config is not None else None
         return _detect_stdin(sys.stdin.buffer, DetectionEngine(settings))
+    elif args.command == "process":
+        if not args.stdin:
+            parser.error("process currently requires --stdin")
+        try:
+            delivery_settings = DeliverySettings.from_env()
+        except ValueError as exc:
+            print(f"logsentry: invalid delivery settings: {exc}", file=sys.stderr)
+            return 2
+        return process_stream(
+            sys.stdin.buffer,
+            event_log=args.event_log,
+            alert_log=args.alert_log,
+            detection_settings=(
+                config.detection if args.config is not None else DetectionSettings()
+            ),
+            backend_url=args.backend_url or backend_url_from_env(),
+            outbox_path=args.outbox_db,
+            collector_token=collector_token_from_env(),
+            delivery_settings=delivery_settings,
+        )
 
     return 0
 
