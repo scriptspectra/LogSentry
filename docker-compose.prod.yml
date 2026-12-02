@@ -1,0 +1,20 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      LOGSENTRY_API_DOMAIN: ${LOGSENTRY_API_DOMAIN:?Set LOGSENTRY_API_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - logsentry-caddy-data:/data
+      - logsentry-caddy-config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  logsentry-caddy-data:
+  logsentry-caddy-config:

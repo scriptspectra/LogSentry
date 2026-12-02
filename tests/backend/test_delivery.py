@@ -67,6 +67,7 @@ def test_delivery_worker_retains_failed_batch_then_retries(
         collector_token="synthetic-token",
         settings=settings,
         sender=sender,
+        heartbeat_sender=lambda *_: None,
     )
     worker.start()
     try:
@@ -90,6 +91,33 @@ def test_delivery_worker_retains_failed_batch_then_retries(
         assert outbox.pending_count() == 0
     finally:
         worker.stop(timeout=2)
+
+
+def test_delivery_worker_sends_heartbeat_without_waiting_for_events(
+    tmp_path: Path,
+) -> None:
+    outbox = DurableOutbox(tmp_path / "outbox.sqlite3")
+    heartbeats: list[tuple[str, str, float]] = []
+    sent = Event()
+
+    def heartbeat_sender(url: str, token: str, timeout: float) -> None:
+        heartbeats.append((url, token, timeout))
+        sent.set()
+
+    worker = DeliveryWorker(
+        outbox,
+        backend_url="https://backend.example.test",
+        collector_token="synthetic-token",
+        settings=DeliverySettings(heartbeat_interval_seconds=0.05),
+        heartbeat_sender=heartbeat_sender,
+    )
+    worker.start()
+    try:
+        assert sent.wait(1)
+    finally:
+        worker.stop(timeout=1)
+
+    assert heartbeats == [("https://backend.example.test", "synthetic-token", 5.0)]
 
 
 def test_process_stream_preserves_events_and_reports_malformed_input(
@@ -133,6 +161,7 @@ def test_process_stream_queues_backend_delivery_without_losing_local_logs(
         raise OSError("synthetic backend outage")
 
     monkeypatch.setattr(delivery, "_send_batch", offline_sender)
+    monkeypatch.setattr(delivery, "_send_heartbeat", lambda *_: None)
     exit_code = process_stream(
         BytesIO((json.dumps(payload) + "\n").encode()),
         event_log=tmp_path / "events.jsonl",

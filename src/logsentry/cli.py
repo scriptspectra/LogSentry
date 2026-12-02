@@ -15,6 +15,7 @@ from logsentry.backend.stream import (
     process_stream,
 )
 from logsentry.config import ConfigError, load_config
+from logsentry.connect import run_connect
 from logsentry.detection import Alert, DetectionEngine, DetectionSettings, alert_to_dict
 from logsentry.events import NormalizedEvent
 from logsentry.ingestion import (
@@ -114,6 +115,45 @@ def build_parser() -> argparse.ArgumentParser:
         "--backend-url",
         help="central backend base URL (or LOGSENTRY_BACKEND_URL)",
     )
+    connect_parser = subparsers.add_parser(
+        "connect",
+        help="request permission and pair this Linux machine with a LogSentry server",
+        description=(
+            "Display monitoring disclosures, require explicit local consent, and "
+            "pair this Linux host with a LogSentry workspace via browser approval."
+        ),
+    )
+    connect_parser.add_argument(
+        "--server",
+        required=True,
+        help="hosted LogSentry API base URL (e.g. https://api.example.com)",
+    )
+    connect_parser.add_argument(
+        "--name",
+        help="collector display name (defaults to machine hostname)",
+    )
+    connect_parser.add_argument(
+        "--log-file",
+        type=Path,
+        default=Path("/var/log/auth.log"),
+        help="Linux authentication log file to monitor (default: /var/log/auth.log)",
+    )
+    connect_parser.add_argument(
+        "--state-dir",
+        type=Path,
+        help="directory for collector credentials, consent record, and outbox",
+    )
+    connect_parser.add_argument(
+        "--timeout",
+        type=int,
+        default=600,
+        help="seconds to wait for browser approval (default: 600)",
+    )
+    connect_parser.add_argument(
+        "--yes-i-consent",
+        action="store_true",
+        help="non-interactively confirm local monitoring consent",
+    )
     return parser
 
 
@@ -176,6 +216,15 @@ def main() -> int:
             outbox_path=args.outbox_db,
             collector_token=collector_token_from_env(),
             delivery_settings=delivery_settings,
+        )
+    elif args.command == "connect":
+        return run_connect(
+            server_url=args.server,
+            collector_name=args.name,
+            log_path=args.log_file,
+            state_dir=args.state_dir,
+            timeout_seconds=args.timeout,
+            yes_i_consent=args.yes_i_consent,
         )
 
     return 0

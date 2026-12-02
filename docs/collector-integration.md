@@ -7,6 +7,11 @@ and optionally enqueues records for the central API.
 
 ## Register a collector
 
+When using the integrated frontend, open **Collectors**, enter a collector name
+and hostname, and select **Register collector**. Copy the credential shown in
+the response; it is displayed once. The UI does not store it in browser
+storage. Alternatively, register through the API as shown below.
+
 1. Start the backend and create a workspace user; see [backend.md](backend.md).
 2. Obtain a user token with `POST /api/v1/auth/token`.
 3. Register the machine in the workspace:
@@ -51,6 +56,11 @@ backoff, and removes only batches with a complete successful API receipt. The
 queue has a configured maximum (`LOGSENTRY_OUTBOX_MAX_PENDING`, default
 100,000); when full, processing reports an error instead of silently dropping
 records. Monitor and pipeline errors are written to `monitor.log`.
+
+With backend delivery enabled, the collector sends a heartbeat immediately and
+then every `LOGSENTRY_HEARTBEAT_INTERVAL_SECONDS` (default 60 seconds). Keep
+this interval below the backend's `LOGSENTRY_COLLECTOR_ONLINE_SECONDS` setting
+(default 180 seconds) for the UI to report the collector as online.
 
 Check and stop the process using the usual Phase 3 scripts:
 

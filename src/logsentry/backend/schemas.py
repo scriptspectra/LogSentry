@@ -92,6 +92,7 @@ class DevelopmentRegistrationResponse(APIModel):
     workspace: WorkspaceRead
     access_token: str
     token_type: str = "bearer"
+    expires_in: int
 
 
 class CollectorCreate(APIModel):
@@ -127,6 +128,103 @@ class HeartbeatRequest(APIModel):
     """Optional collector software version for heartbeat state."""
 
     agent_version: str | None = Field(default=None, max_length=64)
+
+
+class PairingStartRequest(APIModel):
+    """Request initiated by a Linux collector after explicit local OS consent."""
+
+    name: str = Field(min_length=1, max_length=160)
+    hostname: str = Field(min_length=1, max_length=255)
+    log_path: str = Field(default="/var/log/auth.log", min_length=1, max_length=2048)
+    scopes: list[str] = Field(
+        default_factory=lambda: ["read_auth_log", "stream_events", "send_alerts"],
+        min_length=1,
+        max_length=16,
+    )
+    local_consent_granted: bool
+    local_consent_at: datetime
+    agent_version: str | None = Field(default=None, max_length=64)
+    metadata: dict[str, object] = Field(default_factory=dict)
+
+    @field_validator("name", "hostname", "log_path")
+    @classmethod
+    def strip_required_text(cls, value: str) -> str:
+        """Reject whitespace-only collector identifiers."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("value must not be blank")
+        return cleaned
+
+
+class PairingStartResponse(APIModel):
+    """Short-lived device code and user verification code for browser approval."""
+
+    pairing_id: UUID
+    user_code: str
+    device_code: str
+    verification_url: str | None
+    expires_at: datetime
+    poll_interval_seconds: int = 3
+    status: str
+
+
+class PairingLookupResponse(APIModel):
+    """Pairing request summary shown in the browser permission review dialog."""
+
+    pairing_id: UUID
+    user_code: str
+    collector_name: str
+    hostname: str
+    log_path: str
+    scopes: list[str]
+    local_consent_granted: bool
+    local_consent_at: datetime
+    agent_version: str | None
+    status: str
+    expires_at: datetime
+    created_at: datetime
+    metadata: dict[str, object]
+
+
+class PairingApproveRequest(APIModel):
+    """Workspace user confirmation approving a pending Linux collector."""
+
+    user_code: str = Field(min_length=4, max_length=32)
+    permission_granted: bool
+    collector_name: str | None = Field(default=None, min_length=1, max_length=160)
+
+
+class PairingDenyRequest(APIModel):
+    """Workspace user rejection of a pending Linux collector."""
+
+    user_code: str = Field(min_length=4, max_length=32)
+    reason: str | None = Field(default=None, max_length=255)
+
+
+class PairingDecisionResponse(APIModel):
+    """Result returned after approving or denying a pairing request."""
+
+    pairing_id: UUID
+    user_code: str
+    status: str
+    collector: CollectorRead | None = None
+    decided_at: datetime
+
+
+class PairingPollRequest(APIModel):
+    """Polling request sent by the waiting Linux CLI."""
+
+    device_code: str = Field(min_length=16, max_length=256)
+
+
+class PairingPollResponse(APIModel):
+    """Current pairing state plus one-time credential when first approved."""
+
+    status: str
+    collector: CollectorRead | None = None
+    credential: str | None = None
+    workspace_id: UUID | None = None
+    expires_at: datetime
 
 
 class EventInput(APIModel):

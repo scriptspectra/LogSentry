@@ -26,8 +26,12 @@ def _websocket_token(websocket: WebSocket) -> str | None:
 @router.websocket("/api/v1/ws/workspaces/{workspace_id}")
 async def workspace_events(websocket: WebSocket, workspace_id: UUID) -> None:
     """Authenticate workspace membership before joining its update stream."""
-    token = _websocket_token(websocket)
     settings = websocket.app.state.settings
+    origin = websocket.headers.get("origin")
+    if origin and origin not in settings.cors_origins:
+        await websocket.close(code=4403, reason="Origin not allowed")
+        return
+    token = _websocket_token(websocket)
     user_id = verify_user_token(token, settings) if token else None
     if user_id is None:
         await websocket.close(code=4401, reason="Authentication required")
@@ -49,7 +53,12 @@ async def workspace_events(websocket: WebSocket, workspace_id: UUID) -> None:
         session.close()
 
     hub = websocket.app.state.websocket_hub
-    await hub.connect(workspace_id, websocket)
+    offered_protocols = {
+        protocol.strip()
+        for protocol in websocket.headers.get("sec-websocket-protocol", "").split(",")
+    }
+    accepted_protocol = "logsentry" if "logsentry" in offered_protocols else None
+    await hub.connect(workspace_id, websocket, accepted_protocol)
     try:
         await websocket.send_json({"type": "connection.ready"})
         while True:

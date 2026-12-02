@@ -46,6 +46,9 @@ The scripts use environment variables for their configuration:
 | `LOGSENTRY_EVENT_LOG` | `$LOGSENTRY_STATE_DIR/events.jsonl` | Normalized JSON Lines events |
 | `LOGSENTRY_ALERT_LOG` | `$LOGSENTRY_STATE_DIR/alerts.jsonl` | Structured detection alerts |
 | `LOGSENTRY_CONFIG` | Project `config/logsentry.example.toml` | Detection thresholds used by the live pipeline |
+| `LOGSENTRY_SYNTHETIC_LOG` | `$HOME/logsentry-demo/auth.log` | Safe output file for the optional synthetic log generator |
+| `LOGSENTRY_SYNTHETIC_INTERVAL_SECONDS` | `2` | Seconds between generated synthetic records |
+| `LOGSENTRY_HEARTBEAT_INTERVAL_SECONDS` | `60` | Collector heartbeat frequency when backend delivery is enabled |
 
 Export overrides in the shell so the same values are available to `start.sh`,
 `healthcheck.sh`, and `stop.sh`. The state and event logs are created with
@@ -83,25 +86,42 @@ tail -f "$LOGSENTRY_STATE_DIR/alerts.jsonl"
 
 Stop monitoring from the first terminal with `scripts/stop.sh`.
 
-For a synthetic, non-privileged manual check, use a temporary file:
+For a synthetic, non-privileged continuous demo, point the monitor at the
+generator's home-directory log file and start monitoring:
 
 ```bash
-tmp_dir=$(mktemp -d)
-export LOGSENTRY_AUTH_LOG="$tmp_dir/auth.log"
-export LOGSENTRY_STATE_DIR="$tmp_dir/state"
+export LOGSENTRY_AUTH_LOG="$HOME/logsentry-demo/auth.log"
+export LOGSENTRY_SYNTHETIC_LOG="$LOGSENTRY_AUTH_LOG"
+export LOGSENTRY_STATE_DIR="$HOME/logsentry-demo/state"
 export LOGSENTRY_EVENT_LOG="$LOGSENTRY_STATE_DIR/events.jsonl"
 export LOGSENTRY_ALERT_LOG="$LOGSENTRY_STATE_DIR/alerts.jsonl"
+mkdir -p "$(dirname "$LOGSENTRY_AUTH_LOG")"
 touch "$LOGSENTRY_AUTH_LOG"
 scripts/start.sh
-printf '%s testhost sshd[4321]: Failed password for demo from 192.0.2.10 port 51000 ssh2\n' \
-  "$(date '+%b %d %H:%M:%S')" >> "$LOGSENTRY_AUTH_LOG"
-sleep 1
-tail -n 5 "$LOGSENTRY_EVENT_LOG"
+scripts/generate-synthetic-auth.sh
+```
+
+The generator continuously writes five failed attempts followed by a
+successful public-key login, then repeats with another synthetic user and
+documentation-only source IP. It writes only inside `$HOME`, never contacts
+those IP addresses, and stops cleanly with `Ctrl+C`. In another terminal,
+follow the normalized events and alerts:
+
+```bash
+tail -f "$HOME/logsentry-demo/state/events.jsonl" \
+        "$HOME/logsentry-demo/state/alerts.jsonl"
+```
+
+Stop the monitor with the same state directory:
+
+```bash
+export LOGSENTRY_STATE_DIR="$HOME/logsentry-demo/state"
 scripts/stop.sh
 ```
 
-This example line is synthetic and should not be confused with real system
-activity.
+These records are synthetic. They appear in the local JSONL files; they reach
+the web dashboard only when a collector is registered and backend delivery is
+configured as described in [collector-integration.md](collector-integration.md).
 
 ## Ubuntu on WSL
 
@@ -123,7 +143,8 @@ LogSentry as root.
 - **Permission denied:** LogSentry must be able to read the selected log. The
   scripts do not change permissions or elevate privileges.
 - **No events:** `tail -F` begins at the end of the file, so existing records
-  are not replayed. Append a supported SSH/PAM record and inspect the event and
+  are not replayed. Ensure the generator and monitor use the same
+  `LOGSENTRY_AUTH_LOG`/`LOGSENTRY_SYNTHETIC_LOG` path and inspect the event and
   monitor logs.
 - **Rotation:** rename/create rotation is covered by integration tests. There is
   no durable file-offset checkpoint; a rotation race or copy-truncate policy

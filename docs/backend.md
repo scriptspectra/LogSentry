@@ -54,6 +54,13 @@ Development registration is intentionally gated by both
 Production configuration rejects development registration and requires a
 PostgreSQL URL and at least 32 bytes of signing secret.
 
+Browser clients are restricted by `LOGSENTRY_CORS_ORIGINS`, a comma-separated
+list of exact origins such as `http://localhost:5173`. Development defaults
+allow localhost ports 3000 and 5173. Production Compose deployments must set
+the frontend's exact origin in `.env`; wildcard origins are rejected in
+production. WebSocket connections with an `Origin` header are checked against
+the same allow-list.
+
 For PostgreSQL and Docker Compose startup, see [database.md](database.md).
 
 ## Production user provisioning

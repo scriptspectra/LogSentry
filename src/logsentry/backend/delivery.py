@@ -24,6 +24,7 @@ class DeliverySettings:
     outbox_max_pending: int = 100_000
     delivery_timeout_seconds: float = 5.0
     delivery_retry_max_seconds: int = 300
+    heartbeat_interval_seconds: float = 60.0
 
     def __post_init__(self) -> None:
         if (
@@ -31,6 +32,7 @@ class DeliverySettings:
             or self.outbox_max_pending < 1
             or self.delivery_retry_max_seconds < 1
             or self.delivery_timeout_seconds <= 0
+            or self.heartbeat_interval_seconds <= 0
         ):
             raise ValueError("backend delivery limits and timeout must be positive")
 
@@ -48,6 +50,9 @@ class DeliverySettings:
                 ),
                 delivery_retry_max_seconds=int(
                     os.getenv("LOGSENTRY_DELIVERY_RETRY_MAX_SECONDS", "300")
+                ),
+                heartbeat_interval_seconds=float(
+                    os.getenv("LOGSENTRY_HEARTBEAT_INTERVAL_SECONDS", "60")
                 ),
             )
         except ValueError as exc:
@@ -182,6 +187,7 @@ class DeliveryWorker:
         settings: DeliverySettings,
         sender: Callable[[str, str, list[dict[str, object]], str, float], None]
         | None = None,
+        heartbeat_sender: Callable[[str, str, float], None] | None = None,
     ) -> None:
         if not backend_url.startswith(("https://", "http://")):
             raise ValueError("backend_url must use http:// or https://")
@@ -194,6 +200,7 @@ class DeliveryWorker:
         self.collector_token = collector_token
         self.settings = settings
         self.sender = sender or _send_batch
+        self.heartbeat_sender = heartbeat_sender or _send_heartbeat
         self._stop = threading.Event()
         self._thread = threading.Thread(
             target=self._run, name="logsentry-backend-delivery", daemon=True
@@ -210,10 +217,30 @@ class DeliveryWorker:
 
     def _run(self) -> None:
         """Deliver FIFO batches until shutdown, retaining every failed batch."""
+        next_heartbeat_at = 0.0
         while not self._stop.is_set():
+            now = time.monotonic()
+            if now >= next_heartbeat_at:
+                try:
+                    self.heartbeat_sender(
+                        self.backend_url,
+                        self.collector_token,
+                        self.settings.delivery_timeout_seconds,
+                    )
+                except Exception as exc:
+                    _LOGGER.warning(
+                        "collector heartbeat failed: %s",
+                        _safe_error(exc),
+                    )
+                next_heartbeat_at = (
+                    time.monotonic() + self.settings.heartbeat_interval_seconds
+                )
+
             batch = self.outbox.due_batch(self.settings.outbox_batch_size)
             if not batch:
-                self._stop.wait(0.25)
+                self._stop.wait(
+                    min(0.25, max(0.01, next_heartbeat_at - time.monotonic()))
+                )
                 continue
             ids = [row[0] for row in batch]
             kind = batch[0][1]
@@ -242,12 +269,7 @@ class DeliveryWorker:
 
     def _retry_details(self, record_id: int, error: Exception) -> tuple[str, float]:
         """Use capped exponential backoff and avoid persisting response bodies."""
-        if isinstance(error, HTTPError):
-            safe_error = f"HTTP status {error.code}"
-        elif isinstance(error, URLError):
-            safe_error = "backend connection failed"
-        else:
-            safe_error = type(error).__name__
+        safe_error = _safe_error(error)
         with self.outbox._connect() as connection:
             row = connection.execute(
                 "SELECT attempts FROM delivery_outbox WHERE id = ?", (record_id,)
@@ -281,3 +303,28 @@ def _send_batch(
         "inserted", 0
     ) + receipt.get("duplicates", 0) != len(records):
         raise RuntimeError("backend returned an incomplete ingestion receipt")
+
+
+def _send_heartbeat(backend_url: str, collector_token: str, timeout: float) -> None:
+    """Report a live collector independently of whether it has events to send."""
+    request = Request(
+        f"{backend_url}/api/v1/collectors/heartbeat",
+        data=b"{}",
+        headers={
+            "Authorization": f"Bearer {collector_token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        method="POST",
+    )
+    with urlopen(request, timeout=timeout):
+        pass
+
+
+def _safe_error(error: Exception) -> str:
+    """Describe delivery errors without exposing response bodies or credentials."""
+    if isinstance(error, HTTPError):
+        return f"HTTP status {error.code}"
+    if isinstance(error, URLError):
+        return "backend connection failed"
+    return type(error).__name__

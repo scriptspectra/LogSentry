@@ -296,3 +296,54 @@ class AuditRecord(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
     )
+
+
+class CollectorPairingRequest(Base):
+    """Short-lived device pairing request requiring local and browser consent."""
+
+    __tablename__ = "collector_pairing_requests"
+    __table_args__ = (
+        Index("ix_collector_pairing_status_expires", "status", "expires_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_code: Mapped[str] = mapped_column(
+        String(16), unique=True, index=True, nullable=False
+    )
+    device_code_hash: Mapped[str] = mapped_column(
+        String(64), unique=True, index=True, nullable=False
+    )
+    collector_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    hostname: Mapped[str] = mapped_column(String(255), nullable=False)
+    log_path: Mapped[str] = mapped_column(Text, nullable=False)
+    scopes_json: Mapped[list[str]] = mapped_column(
+        _JSON_TYPE, default=list, nullable=False
+    )
+    local_consent_granted: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    local_consent_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    agent_version: Mapped[str | None] = mapped_column(String(64))
+    metadata_json: Mapped[dict[str, object]] = mapped_column(
+        _JSON_TYPE, default=dict, nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("workspaces.id", ondelete="CASCADE")
+    )
+    collector_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("collectors.id", ondelete="SET NULL")
+    )
+    decided_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id")
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    denial_reason: Mapped[str | None] = mapped_column(String(255))
+    sealed_credential: Mapped[str | None] = mapped_column(Text)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )

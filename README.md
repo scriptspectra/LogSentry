@@ -105,7 +105,8 @@ logsentry --config config/logsentry.example.toml detect --stdin \
 
 For ongoing monitoring, use `scripts/start.sh`; it connects the parser and
 detection command while preserving events and appending alerts to separate
-files.
+files. To continuously generate safe synthetic OpenSSH entries for a demo, see
+the [synthetic monitoring guide](docs/monitoring.md).
 
 ## Central backend (Phase 5)
 
@@ -134,6 +135,16 @@ outbox. To enable it, configure `LOGSENTRY_BACKEND_URL` and
 `LOGSENTRY_COLLECTOR_TOKEN` in the monitor's process environment, then register
 the collector as described in the [collector integration guide](docs/collector-integration.md).
 Queued records are removed only after the backend confirms the full batch.
+
+## Frontend integration (Phase 6)
+
+The Lovable-generated UI is maintained in a separate repository and is a
+TanStack Start/Vite application (not Next.js). It consumes the backend's
+workspace REST APIs and authenticated WebSocket. See
+[docs/frontend-integration.md](docs/frontend-integration.md) for the
+frontend-to-backend route map, CORS configuration, setup, and known API limits.
+The frontend hides demo fixtures and does not display metrics that the API
+cannot support.
 
 ## Development checks
 

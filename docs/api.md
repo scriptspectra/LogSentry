@@ -4,6 +4,12 @@ The FastAPI application serves OpenAPI at `/openapi.json` and Swagger UI at
 `/docs`. Production deployments require authenticated access to all
 workspace-scoped data and collector ingestion. Use HTTPS for remote traffic.
 
+Browser access is controlled by the exact-origin
+`LOGSENTRY_CORS_ORIGINS` environment setting (comma-separated). Development
+defaults allow localhost ports 3000 and 5173. Configure the deployed frontend
+origin explicitly in production; wildcard origins are not allowed there.
+WebSocket requests with an `Origin` header use this same allow-list.
+
 ## Authentication
 
 In a development environment only, create the initial user and workspace:
@@ -14,9 +20,11 @@ curl -sS http://127.0.0.1:8000/api/v1/auth/dev/register \
   -d '{"email":"analyst@example.test","password":"a-long-development-password","workspace_name":"Lab"}'
 ```
 
-The response includes an access token and workspace UUID. This endpoint returns
-404 unless development registration is explicitly enabled in development
-settings. For production, provision users with `logsentry-api create-user`.
+The response includes an access token, its expiry in seconds, and workspace
+UUID. This endpoint returns 404 unless development registration is explicitly
+enabled in development settings. The frontend's **Create account** action uses
+this same development-only route. For production, provision users with
+`logsentry-api create-user`.
 
 Exchange credentials for a new short-lived token:
 
@@ -113,8 +121,12 @@ from listing or detail endpoints.
 
 Connect to `ws://host/api/v1/ws/workspaces/{workspace_id}` (or `wss://` behind
 TLS). The server accepts bearer authentication in an Authorization header or
-the `logsentry.bearer.<token>` WebSocket subprotocol. On connect, clients
-receive `connection.ready`; clients can send `ping` and receive `pong`.
+the `logsentry.bearer.<token>` WebSocket subprotocol. Browser clients, which
+cannot set an Authorization header, should offer both
+`logsentry.bearer.<token>` and `logsentry` protocols. The server selects the
+non-secret `logsentry` protocol so it does not echo the bearer token in the
+handshake response. On connect, clients receive `connection.ready`; clients
+can send `ping` and receive `pong`.
 Persisted updates use `event.created`, `alert.created`, `alert.updated`, and
 `collector.status` types. Connections are process-local; there is no
 cross-worker message broker or guaranteed replay after disconnect in this

@@ -6,12 +6,14 @@ from logging.config import fileConfig
 from sqlalchemy import engine_from_config, pool
 
 from alembic import context
+from logsentry.backend.db import normalize_database_url
 from logsentry.backend.models import Base
 
 config = context.config
 database_url = os.getenv("LOGSENTRY_DATABASE_URL")
 if database_url:
-    config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
+    normalized = normalize_database_url(database_url)
+    config.set_main_option("sqlalchemy.url", normalized.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

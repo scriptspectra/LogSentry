@@ -15,6 +15,7 @@ ensure_monitor_directories
 touch -- "$LOGSENTRY_MONITOR_LOG" "$LOGSENTRY_EVENT_LOG" "$LOGSENTRY_ALERT_LOG"
 chmod +x \
     "$LOGSENTRY_SCRIPT_DIR/monitor.sh" \
+    "$LOGSENTRY_SCRIPT_DIR/generate-synthetic-auth.sh" \
     "$LOGSENTRY_SCRIPT_DIR/start.sh" \
     "$LOGSENTRY_SCRIPT_DIR/stop.sh" \
     "$LOGSENTRY_SCRIPT_DIR/healthcheck.sh" \

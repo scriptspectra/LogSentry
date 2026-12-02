@@ -1,0 +1,25 @@
+[Unit]
+Description=LogSentry Linux Authentication Monito
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=logsentry
+Group=logsentry
+SupplementaryGroups=adm
+EnvironmentFile=/etc/logsentry/collector.env
+Environment=LOGSENTRY_STATE_DIR=/var/lib/logsentry
+StateDirectory=logsentry
+StateDirectoryMode=0700
+ExecStart=/opt/logsentry/scripts/monitor.sh
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/logsentry
+
+[Install]
+WantedBy=multi-user.target

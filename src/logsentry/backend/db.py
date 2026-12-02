@@ -8,19 +8,27 @@ from sqlalchemy.orm import Session, sessionmaker
 from logsentry.backend.config import BackendSettings
 
 
+def normalize_database_url(url: str) -> str:
+    """Ensure PostgreSQL URLs use the installed psycopg v3 SQLAlchemy driver."""
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://") :]
+    return url
+
+
 def make_engine(settings: BackendSettings) -> Engine:
     """Create a pre-ping SQLAlchemy engine for PostgreSQL or test SQLite."""
+    normalized_url = normalize_database_url(settings.database_url)
     connect_args = (
-        {"check_same_thread": False}
-        if settings.database_url.startswith("sqlite")
-        else {}
+        {"check_same_thread": False} if normalized_url.startswith("sqlite") else {}
     )
     engine = create_engine(
-        settings.database_url,
+        normalized_url,
         pool_pre_ping=True,
         connect_args=connect_args,
     )
-    if settings.database_url.startswith("sqlite"):
+    if normalized_url.startswith("sqlite"):
 
         @event.listens_for(engine, "connect")
         def enable_foreign_keys(dbapi_connection, connection_record) -> None:

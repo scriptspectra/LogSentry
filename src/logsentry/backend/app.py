@@ -1,6 +1,7 @@
 """FastAPI application factory and route registration."""
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import Engine
 
 from logsentry.backend.config import BackendSettings
@@ -15,6 +16,7 @@ from logsentry.backend.routes import (
     health,
     incidents,
     ingestion,
+    pairing,
     websockets,
 )
 
@@ -34,9 +36,18 @@ def create_app(
     application.state.engine = database_engine
     application.state.session_factory = make_session_factory(database_engine)
     application.state.websocket_hub = WorkspaceWebSocketHub()
+    if app_settings.cors_origins:
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(app_settings.cors_origins),
+            allow_credentials=False,
+            allow_methods=["GET", "POST"],
+            allow_headers=["Authorization", "Content-Type"],
+        )
     application.include_router(health.router)
     application.include_router(auth.router)
     application.include_router(collectors.router)
+    application.include_router(pairing.router)
     application.include_router(ingestion.router)
     application.include_router(events.router)
     application.include_router(alerts.router)

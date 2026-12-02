@@ -12,6 +12,7 @@ from logsentry.backend.config import BackendSettings
 
 _PASSWORD_ITERATIONS = 600_000
 _TOKEN_ISSUER = "logsentry"
+_PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
 def hash_password(password: str) -> str:
@@ -101,6 +102,75 @@ def create_collector_credential() -> str:
 def hash_collector_credential(credential: str) -> str:
     """Hash a collector credential for database lookup/storage."""
     return hashlib.sha256(credential.encode("utf-8")).hexdigest()
+
+
+def create_pairing_user_code() -> str:
+    """Generate a short human-readable pairing code (XXXX-XXXX)."""
+    chars = "".join(secrets.choice(_PAIRING_ALPHABET) for _ in range(8))
+    return f"{chars[:4]}-{chars[4:]}"
+
+
+def normalize_pairing_user_code(value: str) -> str:
+    """Normalize user-entered pairing codes with or without hyphens."""
+    cleaned = "".join(ch for ch in value.strip().upper() if ch.isalnum())
+    if len(cleaned) == 8:
+        return f"{cleaned[:4]}-{cleaned[4:]}"
+    return value.strip().upper()
+
+
+def create_pairing_device_code() -> str:
+    """Generate a high-entropy secret device polling token."""
+    return f"ls_pair_{secrets.token_urlsafe(32)}"
+
+
+def seal_ephemeral_secret(plaintext: str, secret_key: str) -> str:
+    """Protect a short-lived secret at rest using authenticated stream encryption."""
+    nonce = secrets.token_bytes(16)
+    data = plaintext.encode("utf-8")
+    enc_key = hmac.new(
+        secret_key.encode("utf-8"), b"logsentry-pair-enc" + nonce, hashlib.sha256
+    ).digest()
+    mac_key = hmac.new(
+        secret_key.encode("utf-8"), b"logsentry-pair-mac" + nonce, hashlib.sha256
+    ).digest()
+    keystream = bytearray()
+    counter = 0
+    while len(keystream) < len(data):
+        keystream.extend(
+            hmac.new(enc_key, counter.to_bytes(4, "big"), hashlib.sha256).digest()
+        )
+        counter += 1
+    ciphertext = bytes(a ^ b for a, b in zip(data, keystream, strict=False))
+    tag = hmac.new(mac_key, nonce + ciphertext, hashlib.sha256).digest()
+    return f"v1.{_b64encode(nonce)}.{_b64encode(ciphertext)}.{_b64encode(tag)}"
+
+
+def unseal_ephemeral_secret(sealed: str, secret_key: str) -> str:
+    """Verify and decrypt an ephemeral secret created by seal_ephemeral_secret."""
+    version, nonce_b64, cipher_b64, tag_b64 = sealed.split(".")
+    if version != "v1":
+        raise ValueError("unsupported sealed secret version")
+    nonce = _b64decode(nonce_b64)
+    ciphertext = _b64decode(cipher_b64)
+    tag = _b64decode(tag_b64)
+    mac_key = hmac.new(
+        secret_key.encode("utf-8"), b"logsentry-pair-mac" + nonce, hashlib.sha256
+    ).digest()
+    expected_tag = hmac.new(mac_key, nonce + ciphertext, hashlib.sha256).digest()
+    if not hmac.compare_digest(tag, expected_tag):
+        raise ValueError("sealed secret authentication failed")
+    enc_key = hmac.new(
+        secret_key.encode("utf-8"), b"logsentry-pair-enc" + nonce, hashlib.sha256
+    ).digest()
+    keystream = bytearray()
+    counter = 0
+    while len(keystream) < len(ciphertext):
+        keystream.extend(
+            hmac.new(enc_key, counter.to_bytes(4, "big"), hashlib.sha256).digest()
+        )
+        counter += 1
+    plaintext = bytes(a ^ b for a, b in zip(ciphertext, keystream, strict=False))
+    return plaintext.decode("utf-8")
 
 
 def _json_segment(value: dict[str, object]) -> str:

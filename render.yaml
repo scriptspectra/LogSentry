@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: logsentry-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health/ready
+    plan: free
+    envVars:
+      - key: LOGSENTRY_ENVIRONMENT
+        value: production
+      - key: LOGSENTRY_DEV_REGISTRATION_ENABLED
+        value: "false"
+      - key: LOGSENTRY_PUBLIC_REGISTRATION_ENABLED
+        value: "true"
+      - key: LOGSENTRY_SECRET_KEY
+        generateValue: true
+      - key: LOGSENTRY_DATABASE_URL
+        sync: false
+      - key: LOGSENTRY_CORS_ORIGINS
+        sync: false
+      - key: LOGSENTRY_FRONTEND_URL
+        sync: false

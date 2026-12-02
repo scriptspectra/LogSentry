@@ -15,9 +15,11 @@ class WorkspaceWebSocketHub:
         self._connections: dict[UUID, set[WebSocket]] = defaultdict(set)
         self._lock = asyncio.Lock()
 
-    async def connect(self, workspace_id: UUID, websocket: WebSocket) -> None:
+    async def connect(
+        self, workspace_id: UUID, websocket: WebSocket, subprotocol: str | None = None
+    ) -> None:
         """Accept and register an already authenticated connection."""
-        await websocket.accept()
+        await websocket.accept(subprotocol=subprotocol)
         async with self._lock:
             self._connections[workspace_id].add(websocket)
 

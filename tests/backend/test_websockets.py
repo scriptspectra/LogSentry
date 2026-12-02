@@ -1,5 +1,6 @@
 """Workspace isolation and lifecycle checks for WebSocket updates."""
 
+from dataclasses import replace
 from uuid import UUID
 
 import pytest
@@ -107,9 +108,41 @@ def test_websocket_rejects_missing_or_cross_workspace_credentials(
             pass
     assert unauthenticated.value.code == 4401
 
+    with api_client.websocket_connect(
+        url,
+        subprotocols=[f"logsentry.bearer.{owner['access_token']}", "logsentry"],
+    ) as websocket:
+        assert websocket.accepted_subprotocol == "logsentry"
+        assert websocket.receive_json() == {"type": "connection.ready"}
+
     with pytest.raises(WebSocketDisconnect) as forbidden:
         with api_client.websocket_connect(
             url, headers={"Authorization": f"Bearer {other['access_token']}"}
         ):
             pass
     assert forbidden.value.code == 4403
+
+    with pytest.raises(WebSocketDisconnect) as bad_origin:
+        with api_client.websocket_connect(
+            url,
+            headers={
+                "Authorization": f"Bearer {owner['access_token']}",
+                "Origin": "https://untrusted.test",
+            },
+        ):
+            pass
+    assert bad_origin.value.code == 4403
+
+    api_client.app.state.settings = replace(
+        api_client.app.state.settings, cors_origins=()
+    )
+    with pytest.raises(WebSocketDisconnect) as no_allowlist:
+        with api_client.websocket_connect(
+            url,
+            headers={
+                "Authorization": f"Bearer {owner['access_token']}",
+                "Origin": "http://frontend.test",
+            },
+        ):
+            pass
+    assert no_allowlist.value.code == 4403

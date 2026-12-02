@@ -21,6 +21,7 @@ def backend_settings(tmp_path: Path) -> BackendSettings:
         secret_key="test-signing-key-that-is-at-least-thirty-two-bytes",
         environment="test",
         dev_registration_enabled=True,
+        cors_origins=("http://frontend.test",),
     )
 
 

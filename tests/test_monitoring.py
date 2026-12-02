@@ -2,6 +2,7 @@
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -121,6 +122,70 @@ def test_monitor_preserves_events_and_writes_detection_alerts(
 
     assert stopped.returncode == 0
     assert not Path(env["LOGSENTRY_PID_FILE"]).exists()
+
+
+def test_synthetic_generator_feeds_monitor_and_stops_cleanly(
+    tmp_path: Path,
+) -> None:
+    """Continuously generated synthetic lines use the live parser/detector path."""
+    auth_log = tmp_path / "logsentry-demo" / "auth.log"
+    auth_log.parent.mkdir()
+    auth_log.touch()
+    env = _monitor_environment(tmp_path, auth_log)
+    config_path = Path(env["LOGSENTRY_CONFIG"])
+    config_path.write_text(
+        "[detection]\nbrute_force_threshold = 2\nrepeated_failure_threshold = 20\n",
+        encoding="utf-8",
+    )
+    env["HOME"] = str(tmp_path)
+    env["LOGSENTRY_SYNTHETIC_LOG"] = str(auth_log)
+    env["LOGSENTRY_SYNTHETIC_INTERVAL_SECONDS"] = "1"
+    _start_monitor(env)
+    generator = subprocess.Popen(
+        [str(SCRIPTS_DIR / "generate-synthetic-auth.sh")],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+
+    try:
+        events = _wait_for_events(Path(env["LOGSENTRY_EVENT_LOG"]), 2, timeout=8)
+        alerts = _wait_for_events(Path(env["LOGSENTRY_ALERT_LOG"]), 1, timeout=8)
+        assert events[0]["event_type"] == "authentication_failure"
+        assert alerts[0]["rule_id"] == "auth.brute_force"
+        assert alerts[0]["source_ip"] == "192.0.2.10"
+    finally:
+        generator.send_signal(signal.SIGTERM)
+        generator.wait(timeout=5)
+        _run_script("stop.sh", env)
+
+    assert generator.returncode == 0
+
+
+def test_synthetic_generator_refuses_output_outside_home(tmp_path: Path) -> None:
+    """Prevent accidentally appending synthetic data to a system log."""
+    home = tmp_path / "home"
+    home.mkdir()
+    outside_file = tmp_path / "auth.log"
+    env = {
+        **os.environ,
+        "HOME": str(home),
+        "LOGSENTRY_SYNTHETIC_LOG": str(outside_file),
+    }
+
+    result = subprocess.run(
+        [str(SCRIPTS_DIR / "generate-synthetic-auth.sh")],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=5,
+    )
+
+    assert result.returncode == 2
+    assert "output must be inside HOME" in result.stderr
+    assert not outside_file.exists()
 
 
 def _monitor_environment(tmp_path: Path, auth_log: Path) -> dict[str, str]:

@@ -37,12 +37,35 @@ def test_health_liveness_and_readiness(api_client: TestClient) -> None:
     assert api_client.get("/health/ready").json() == {"status": "ready"}
 
 
+def test_cors_preflight_allows_only_configured_frontend(api_client: TestClient) -> None:
+    allowed = api_client.options(
+        "/api/v1/auth/token",
+        headers={
+            "Origin": "http://frontend.test",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    assert allowed.status_code == 200
+    assert allowed.headers["access-control-allow-origin"] == "http://frontend.test"
+
+    denied = api_client.options(
+        "/api/v1/auth/token",
+        headers={
+            "Origin": "https://untrusted.test",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert "access-control-allow-origin" not in denied.headers
+
+
 def test_development_registration_password_login_and_authentication(
     api_client: TestClient,
 ) -> None:
     registration = register_workspace(api_client)
     assert "password_hash" not in registration["user"]
     assert registration["workspace"]["name"] == "Test Workspace"
+    assert registration["expires_in"] > 0
 
     login = api_client.post(
         "/api/v1/auth/token",
